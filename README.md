@@ -5,7 +5,7 @@ Inspired by Desktop Goose, with its own character and art.
 
 ## Status
 
-Early prototype: a see-through, always-on-top dragon that walks, waits, naps, flies and breathes fire on its own.
+Early prototype: a see-through, always-on-top dragon that walks, waits, naps, flies, breathes fire and hoards treasure on its own.
 
 ## Run it
 
@@ -16,9 +16,17 @@ Needs [Godot 4.8](https://godotengine.org/). From this folder:
 ```
 
 - **Left-click** the dragon to make it hop, or to wake it up.
+- **Left-click** the treasure to make the dragon come and defend it.
 - **Right-click** the dragon to send it away (quit).
 
-To start with a particular activity (`idle`, `walk`, `sleep`, `fly` or `fire`), add `-- --state fly`. `sleep` plays the whole bedtime routine: a short wander, a circle on the spot, then curling up.
+To start with a particular activity (`idle`, `walk`, `sleep`, `fly`, `fire`, `fetch`, `nest` or `guard`), add `-- --state fly`. `sleep` plays the whole bedtime routine: a short wander, a circle on the spot, then curling up.
+
+## The hoard
+
+Bramble flies off the screen and brings back treasure for the pile in the bottom right
+corner, which holds 24 pieces. It is only a drawing: your files and icons are never
+touched. To start again with an empty pile, close Bramble and delete `hoard.cfg` from
+`%APPDATA%\Godot\app_userdata\Bramble`.
 
 ## Animations
 
@@ -37,7 +45,7 @@ blender --background --factory-startup --python tools/bake.py -- bramble.glb art
 - [x] Dragon design approved
 - [x] Movement: walk, idle, fly, sleep
 - [x] Fire breathing
-- [ ] Mischief: the hoard
+- [x] The hoard: fetching, nesting and guarding
 - [ ] Controls: chaos slider (default "mildly annoying"), sounds, "go away" hotkey
 - [ ] Cursor theft (lowest priority)
 - [ ] Packaging: Windows, then Linux

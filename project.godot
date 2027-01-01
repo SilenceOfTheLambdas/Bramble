@@ -10,9 +10,10 @@ boot_splash/bg_color=Color(0, 0, 0, 0)
 
 [display]
 
-window/size/viewport_width=465
-window/size/viewport_height=198
+window/size/viewport_width=372
+window/size/viewport_height=158
 window/size/borderless=true
+window/subwindows/embed_subwindows=false
 window/size/always_on_top=true
 window/size/transparent=true
 window/size/resizable=false

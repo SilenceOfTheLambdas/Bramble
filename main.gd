@@ -3,9 +3,11 @@ extends Node2D
 ## The animations are pictures rendered from 3D models by tools/bake.py.
 
 ## Screen pixels per pixel of the rendered pictures.
-const SCALE := 0.45
+const SCALE := 0.36
+## Distances tuned by eye were set at 0.45, so this keeps them in proportion.
+const RATIO := SCALE / 0.45
 ## Empty room on both sides of the picture, for the flames.
-const MARGIN := 130.0
+const MARGIN := 130.0 * RATIO
 const WALK_CYCLE := 1.0
 const IDLE_CYCLE := 4.0
 const FLAPS_PER_SECOND := 1.6
@@ -13,11 +15,24 @@ const BREATH_CYCLE := 3.6
 ## Window speed that matches the planted feet: 0.17 model units (190 picture
 ## pixels each) travelled in the 65% of a step that a foot is on the ground.
 const WALK_SPEED := 0.17 * 190.0 * SCALE / (0.65 * WALK_CYCLE)
-const FLY_SPEED := 130.0
+const FLY_SPEED := 120.0
 const CLIMB_SPEED := 110.0
 ## Bramble glides this high until the wings are up, then lands.
 const LANDING_HEIGHT := 26.0
 const HOP_HEIGHT := 6.0
+## On an errand Bramble trots, and flies if it is further than this.
+const TROT := 1.7
+const FAR := 280.0
+## How much faster everything goes when the hoard needs defending.
+const RUSH_TROT := 3.2
+const RUSH_FLIGHT := 2.6
+const RUSH_FLAPS := 1.6
+const RUSH_MOVES := 1.8
+## How close counts as being there.
+const NEAR := 16.0
+## The corner that the hoard is in: 1 is right, -1 is left.
+const HOARD_SIDE := 1
+const AWAY_SECONDS := 2.0
 ## Before sleeping Bramble wanders a little, turns back, then circles on the spot.
 const POTTER_SECONDS := 7.0
 
@@ -39,13 +54,16 @@ const DURATIONS := {
 	"sleep": Vector2(10, 20),
 	"fly": Vector2(5, 9),
 	"fire": Vector2(0, 0),
+	"fetch": Vector2(0, 0),
+	"guard": Vector2(0, 0),
+	"nest": Vector2(0, 0),
 }
 
 var _frames := {}
 ## Outline of each animation in screen pixels, facing left.
 var _hulls := {}
-## Where the mouth is in each fire picture, and a point ahead of it.
-var _mouths: Array[PackedVector2Array] = []
+## Where the mouth is in each picture, and a point ahead of it, by animation.
+var _mouths := {}
 var _sprite := Sprite2D.new()
 var _flames := preload("res://flames.gd").new()
 var _snores: Array[Label] = []
@@ -66,6 +84,19 @@ var _wants_turn := false
 var _altitude := 0.0
 var _landing_from := 0.0
 var _cruise_altitude := 200.0
+var _pace := 1.0
+## Where an errand ("go") leads, which way to face there (0 is either), and what to do then.
+var _target_x := 0.0
+var _target_facing := 0
+var _then := ""
+var _coming_down := false
+## Which edge Bramble leaves by to find treasure, and how long it stays away.
+var _exit := 1
+var _away_left := 0.0
+var _loot := ""
+var _loot_sprite := Sprite2D.new()
+var _hoard := preload("res://hoard.gd").new()
+var _screen := 0
 var _time := 0.0
 var _hop := 0.0
 var _x := 0.0
@@ -76,9 +107,14 @@ var _snapshot_path := ""
 func _ready() -> void:
 	_load_frames()
 	_size = _frames["idle"][0].get_size()
+	get_window().size = Vector2i(roundi(_size.x + 2.0 * MARGIN), int(_size.y))
+	_screen = get_window().current_screen
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	add_child(_sprite)
+	_flames.scale = Vector2.ONE * RATIO
 	add_child(_flames)
+	_loot_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	add_child(_loot_sprite)
 	_add_snores()
 
 	# "--snapshot <file> <progress> <clip>" saves one frame and quits.
@@ -95,14 +131,20 @@ func _ready() -> void:
 			while _progress < until:
 				_progress += 1.0 / 60.0 / MOVES["fire"]
 				_breathe_fire(1.0 / 60.0)
+		_hoard.free()
 		_show()
 		_save_snapshot()
 		return
 
-	var area := DisplayServer.screen_get_usable_rect()
+	var area := DisplayServer.screen_get_usable_rect(_screen)
 	var window := get_window()
 	_x = area.end.x - _size.x - 40
 	window.position = Vector2i(int(_x - MARGIN), roundi(area.end.y - _floor))
+	_hoard.position = Vector2i(area.end.x - _hoard.size.x if HOARD_SIDE > 0 else area.position.x, area.end.y - _hoard.size.y)
+	_hoard.poked.connect(_on_hoard_poked)
+	_hoard.visibility_changed.connect(_stay_in_front)
+	add_child(_hoard)
+	_stay_in_front()
 	if args.size() == 2 and args[0] == "--state" and args[1] in DURATIONS:
 		# Asking for sleep shows the whole bedtime routine.
 		_start("potter" if args[1] == "sleep" else args[1])
@@ -125,8 +167,9 @@ func _load_frames() -> void:
 		for point: Array in data[animation].hull:
 			hull.append(Vector2(point[0], point[1]) * SCALE)
 		_hulls[animation] = hull
+		_mouths[animation] = []
 		for spot: Array in data[animation].get("mouth", []):
-			_mouths.append(PackedVector2Array([Vector2(spot[0], spot[1]) * SCALE, Vector2(spot[2], spot[3]) * SCALE]))
+			_mouths[animation].append(PackedVector2Array([Vector2(spot[0], spot[1]) * SCALE, Vector2(spot[2], spot[3]) * SCALE]))
 	_floor = _lowest("idle") - 5.0 * SCALE
 
 
@@ -151,21 +194,53 @@ func _process(delta: float) -> void:
 	_show()
 
 
+## Among windows that are always on top, the last one set to be so is in front.
+func _stay_in_front() -> void:
+	get_window().always_on_top = false
+	get_window().always_on_top = true
+
+
+## The mouth in the window, and which way it points.
+func _mouth() -> Array[Vector2]:
+	var picked := _pick()
+	var spot: PackedVector2Array = _mouths[picked[0]][picked[1]]
+	var at := spot[0]
+	var heading := (spot[1] - spot[0]).normalized()
+	if picked[2]:
+		at.x = _size.x - at.x
+		heading.x = -heading.x
+	return [at + Vector2(MARGIN, 0), heading]
+
+
 ## Blows flames from the mouth, which moves with the pictures, then a little smoke.
 func _breathe_fire(delta: float) -> void:
-	var mouth := _mouths[clampi(int(_progress * _mouths.size()), 0, _mouths.size() - 1)]
-	var from := mouth[0]
-	var heading := mouth[1] - mouth[0]
-	if _direction > 0:
-		from.x = _size.x - from.x
-		heading.x = -heading.x
-	from.x += MARGIN
+	var mouth := _mouth()
+	var from := mouth[0] / RATIO
+	var heading := mouth[1]
+	if _state == "blast":  # aim at the cursor, as far as the neck allows
+		var cursor := Vector2(DisplayServer.mouse_get_position() - get_window().position)
+		heading = heading.rotated(clampf(heading.angle_to(cursor - mouth[0]), -0.7, 0.7))
+		if heading.y > 0.5:  # any steeper and the flames would go through the floor
+			heading = Vector2(signf(heading.x) * sqrt(0.75), 0.5)
 	var strength := smoothstep(0.37, 0.44, _progress) * smoothstep(0.74, 0.68, _progress)
-	_flames.advance(delta, from, heading.normalized(), strength)
+	_flames.advance(delta, from, heading, strength)
 	var before := _progress - delta / MOVES["fire"]
 	for at: float in [0.76, 0.79, 0.82]:
 		if before < at and _progress >= at:
-			_flames.smoke(from, heading.normalized())
+			_flames.smoke(from, heading)
+
+
+## Somebody touched the treasure.
+func _rushing() -> bool:
+	return (_state == "go" and _then == "blast") or (_state == "blast" and _clip != "fire")
+
+
+func _fly_speed() -> float:
+	return FLY_SPEED * (RUSH_FLIGHT if _rushing() else 1.0)
+
+
+func _climb_speed() -> float:
+	return CLIMB_SPEED * (RUSH_FLIGHT if _rushing() else 1.0)
 
 
 ## Moves the current clip on. Changes happen only where the pictures match.
@@ -184,12 +259,20 @@ func _play(delta: float) -> void:
 			pace = -1.3  # getting up again
 		elif _clip == "circle" and _state not in ["circle", "sleep"]:
 			pace = 2.0  # woken while circling: hurry round
+		if _rushing():
+			pace *= RUSH_MOVES
 		_progress += delta * pace / MOVES[_clip]
 		if _progress >= 1.0 or _progress <= 0.0:
 			_finish(_progress >= 1.0)
 		return
 
-	_progress += delta / {"idle": IDLE_CYCLE, "walk": WALK_CYCLE, "fly": 1.0 / FLAPS_PER_SECOND, "coiled": BREATH_CYCLE}[_clip]
+	_pace = move_toward(_pace, (RUSH_TROT if _rushing() else TROT) if _state == "go" else 1.0, delta * (6.0 if _rushing() else 1.5))
+	var pace := 1.0
+	if _clip == "walk":
+		pace = _pace
+	elif _clip == "fly" and _rushing():
+		pace = RUSH_FLAPS
+	_progress += delta * pace / {"idle": IDLE_CYCLE, "walk": WALK_CYCLE, "fly": 1.0 / FLAPS_PER_SECOND, "coiled": BREATH_CYCLE}[_clip]
 	var wrapped := _progress >= 1.0
 	_progress = fposmod(_progress, 1.0)
 	match _clip:
@@ -197,7 +280,7 @@ func _play(delta: float) -> void:
 			if wrapped and _state != "idle":
 				_leave_standing()
 		"coiled":
-			if wrapped and _state != "sleep":
+			if _state != "sleep":  # the breathing is slight enough to wake at any point
 				_begin("settle", 1.0)
 		"walk":
 			if wrapped or (before < 0.5 and _progress >= 0.5):
@@ -205,7 +288,7 @@ func _play(delta: float) -> void:
 		"fly":
 			if wrapped and _wants_turn:
 				_begin_turn()
-			elif wrapped and _state != "fly" and _altitude <= LANDING_HEIGHT:
+			elif wrapped and not _stays_up() and _altitude <= LANDING_HEIGHT:
 				_landing_from = _altitude
 				_begin("land")
 
@@ -227,8 +310,25 @@ func _leave_standing() -> void:
 			_begin("takeoff")
 		"sleep":
 			_begin("settle")
-		"fire":
+		"fire", "blast":
 			_begin("fire")
+		"fetch":
+			_begin("takeoff")
+		"drop":
+			_hoard.add(_loot, Vector2(get_window().position) + _loot_sprite.position)
+			_loot = ""
+			_start("idle")
+			_begin("idle")
+		"go":
+			var distance := absf(_target_x - _x)
+			if distance > FAR:
+				_coming_down = false
+				_begin("takeoff")
+			elif distance <= NEAR and _target_facing in [0, _direction]:
+				_start(_then)
+				_leave_standing()
+			else:
+				_begin("setoff")
 		"idle":
 			_begin("idle")
 		_:
@@ -237,6 +337,12 @@ func _leave_standing() -> void:
 
 ## Called each half cycle of the walk, when one of the back feet lifts.
 func _step_taken(phase: float) -> void:
+	if _state == "go":
+		var ahead := (_target_x - _x) * _direction
+		if absf(ahead) <= NEAR and _target_facing in [0, _direction]:
+			_start(_then)
+		else:
+			_wants_turn = ahead < -NEAR or absf(ahead) <= NEAR
 	# Mirrored pictures swap the near and far legs, which puts them half a cycle out.
 	if phase == (0.0 if _direction < 0 else 0.5):
 		if _wants_turn:
@@ -245,7 +351,8 @@ func _step_taken(phase: float) -> void:
 		if _state == "circle":
 			_begin("circle")
 			return
-	if _state not in ["walk", "potter", "circle"]:
+	var too_far := _state == "go" and absf(_target_x - _x) > FAR
+	if too_far or _state not in ["walk", "potter", "circle", "go"]:
 		_begin("halthalf" if phase == 0.5 else "halt")
 
 
@@ -261,13 +368,15 @@ func _finish(at_end: bool) -> void:
 			_begin("fly")
 		"turn", "turnback":
 			_begin("walk", phase)
+			if _state == "go":
+				_step_taken(phase)
 		"circle":
 			if _state == "circle":
 				_start("sleep")
 			_begin("walk", phase)
 			_step_taken(phase)
 		"fire":
-			if _state == "fire":
+			if _state in ["fire", "blast"]:
 				_start("idle")
 			_leave_standing()
 		"settle":
@@ -280,43 +389,124 @@ func _finish(at_end: bool) -> void:
 
 
 func _move(delta: float) -> void:
-	var area := DisplayServer.screen_get_usable_rect()
+	var area := DisplayServer.screen_get_usable_rect(_screen)
 	var window := get_window()
 	var speed := 0.0
 	var heading := float(_direction)
 	match _clip:
 		"walk":
-			speed = WALK_SPEED
+			speed = WALK_SPEED * _pace
 		"setoff":
 			speed = WALK_SPEED * smoothstep(0.0, 1.0, _progress)
 		"halt", "halthalf":
 			speed = WALK_SPEED * smoothstep(1.0, 0.0, _progress)
 		"takeoff":
 			var off := smoothstep(0.55, 1.0, _progress)
-			speed = FLY_SPEED * off
-			_altitude += CLIMB_SPEED * off * delta
+			speed = _fly_speed() * off
+			_altitude += _climb_speed() * off * delta
 		"land":
-			speed = FLY_SPEED * smoothstep(0.5, 0.0, _progress)
+			speed = _fly_speed() * smoothstep(0.5, 0.0, _progress)
 			_altitude = _landing_from * smoothstep(0.4, 0.0, _progress)
 		"turn", "turnback", "flyturn", "flyturnback":
 			# The window follows the curve: slowing, then setting off back.
-			speed = FLY_SPEED if _clip.begins_with("fly") else WALK_SPEED
+			speed = _fly_speed() if _clip.begins_with("fly") else WALK_SPEED
 			heading = -_direction * cos(PI * lerpf(_progress, smoothstep(0.0, 1.0, _progress), 0.6))
 	if _clip.begins_with("fly"):
-		speed = FLY_SPEED
-		var target := _cruise_altitude if _state == "fly" else LANDING_HEIGHT * 0.9
-		_altitude = move_toward(_altitude, target, CLIMB_SPEED * delta)
+		speed = _fly_speed()
+		var target := _cruise_altitude if _stays_up() else LANDING_HEIGHT * 0.9
+		_altitude = move_toward(_altitude, target, _climb_speed() * delta)
 
-	_x += heading * speed * delta
-	# Turning waits for the right moment in the step or wingbeat, so ask early.
+	var left_edge := area.position.x
 	var right_edge := area.end.x - _size.x
-	var ahead := (_x - area.position.x) if _direction < 0 else (right_edge - _x)
-	if _clip == "walk" and ahead < WALK_SPEED * (WALK_CYCLE + 0.4):
+	var inside := _x >= left_edge and _x <= right_edge
+	if _state == "fetch" and not inside and _clip == "fly" and _is_out_of_sight():
+		_away_left -= delta
+		if _away_left <= 0.0:
+			_come_back_with_loot()
+	else:
+		_x += heading * speed * delta
+
+	# Turning waits for the right moment in the step or wingbeat, so ask early.
+	var ahead := (_x - left_edge) if _direction < 0 else (right_edge - _x)
+	if _state == "fetch":
+		_wants_turn = _direction != _exit
+	elif _state == "go":
+		if _clip == "fly":
+			_wants_turn = inside and (_target_x - _x) * _direction < -40.0
+	elif _clip == "walk" and ahead < WALK_SPEED * (WALK_CYCLE + 0.4):
 		_wants_turn = true
 	elif _clip == "fly" and ahead < FLY_SPEED * (1.0 / FLAPS_PER_SECOND + 0.4):
 		_wants_turn = true
-	_x = clampf(_x, area.position.x, right_edge)
+	if inside and _state != "fetch":
+		_x = clampf(_x, left_edge, right_edge)
 	window.position = Vector2i(roundi(_x - MARGIN), roundi(area.end.y - _floor - _altitude))
+
+
+## Whether Bramble keeps its height, or comes down to land.
+func _stays_up() -> bool:
+	if _state == "go" and not _coming_down:
+		var area := DisplayServer.screen_get_usable_rect(_screen)
+		var ahead := (_target_x - _x) * _direction
+		var inside := _x >= area.position.x and _x <= area.end.x - _size.x
+		var run := _altitude * FLY_SPEED / CLIMB_SPEED + (150.0 if _rushing() else 90.0)
+		_coming_down = inside and (absf(ahead) < 200.0 or (ahead > 0.0 and ahead < run))
+	return _state in ["fly", "fetch"] or (_state == "go" and not _coming_down)
+
+
+func _is_out_of_sight() -> bool:
+	var area := DisplayServer.screen_get_usable_rect(_screen)
+	return _x < area.position.x - _size.x - 20.0 or _x > area.end.x + 20.0
+
+
+## The screen edges with no other screen beyond them, where Bramble can vanish.
+func _free_edges() -> Array[int]:
+	var area := DisplayServer.screen_get_usable_rect(_screen)
+	var free: Array[int] = []
+	for side: int in [-1, 1]:
+		var beyond := Rect2i(area.end.x + 10 if side > 0 else area.position.x - 210, area.position.y, 200, area.size.y)
+		var clear := true
+		for other in DisplayServer.get_screen_count():
+			if other != _screen and beyond.intersects(Rect2i(DisplayServer.screen_get_position(other), DisplayServer.screen_get_size(other))):
+				clear = false
+		if clear:
+			free.append(side)
+	return free
+
+
+func _come_back_with_loot() -> void:
+	_loot = _hoard.KINDS.pick_random()
+	_direction = -_exit
+	_go(_beside_hoard(0.0), HOARD_SIDE, "drop")
+	_cruise_altitude = minf(_cruise_altitude, 160.0)
+
+
+func _hoard_middle() -> float:
+	return _hoard.position.x + _hoard.size.x / 2.0
+
+
+## Where to stand, facing the hoard, with the mouth this far short of its middle.
+func _beside_hoard(gap: float) -> float:
+	var mouth: float = _mouths["idle"][0][0].x
+	if HOARD_SIDE > 0:
+		return _hoard_middle() - (_size.x - mouth) - gap
+	return _hoard_middle() - mouth + gap
+
+
+func _on_hoard_poked() -> void:
+	# Not while away or carrying something, nor when already on the way.
+	if _loot or _state in ["fetch", "blast"] or (_state == "go" and _then == "blast"):
+		return
+	_start("guard")
+	_cruise_altitude = 70.0  # no time to climb
+
+
+func _go(x: float, facing: int, then: String) -> void:
+	var area := DisplayServer.screen_get_usable_rect(_screen)
+	_start("go")
+	_target_x = clampf(x, area.position.x, area.end.x - _size.x)
+	_target_facing = facing
+	_then = then
+	_coming_down = false
 
 
 func _next_state() -> String:
@@ -329,9 +519,13 @@ func _next_state() -> String:
 		"idle":
 			if roll < 0.15 and _has_room_for_fire():
 				return "fire"
-			if roll < 0.6:
+			if roll < 0.3 and not _hoard.is_full() and _free_edges():
+				return "fetch"
+			if roll < 0.65:
 				return "walk"
-			return "potter" if roll < 0.8 else "fly"
+			if roll < 0.82:  # bedtime: sometimes on top of the treasure
+				return "nest" if _hoard.pieces and randf() < 0.5 else "potter"
+			return "fly"
 		"potter":
 			return "circle"
 		"circle":
@@ -341,17 +535,28 @@ func _next_state() -> String:
 
 ## Flames would go off the screen if Bramble were facing a nearby edge.
 func _has_room_for_fire() -> bool:
-	var area := DisplayServer.screen_get_usable_rect()
+	var area := DisplayServer.screen_get_usable_rect(_screen)
 	return (_x - area.position.x if _direction < 0 else area.end.x - _size.x - _x) > MARGIN
 
 
 func _start(state: String) -> void:
+	if state == "nest":
+		_go(_hoard_middle() - _size.x / 2.0, 0, "circle")
+		return
+	if state == "guard":
+		_go(_beside_hoard(70.0 * RATIO), HOARD_SIDE, "blast")
+		return
 	_state = state
-	_state_left = randf_range(DURATIONS[state].x, DURATIONS[state].y)
+	var lasts: Vector2 = DURATIONS.get(state, Vector2.ZERO)
+	_state_left = randf_range(lasts.x, lasts.y)
+	if state == "fetch":
+		var edges := _free_edges()
+		_exit = edges.pick_random() if edges else HOARD_SIDE
+		_away_left = AWAY_SECONDS
 	# A turn asked for earlier, such as by pottering, is no longer wanted.
 	_wants_turn = state in ["walk", "fly"] and randf() < 0.3
-	if state == "fly":
-		var area := DisplayServer.screen_get_usable_rect()
+	if state in ["fly", "fetch", "go"]:
+		var area := DisplayServer.screen_get_usable_rect(_screen)
 		var highest := maxf(area.size.y - get_window().size.y, 0.0)
 		_cruise_altitude = minf(randf_range(120.0, 400.0), highest)
 
@@ -383,6 +588,13 @@ func _show() -> void:
 	_sprite.centered = false
 	_sprite.position = Vector2(MARGIN, -hop)
 
+	_loot_sprite.visible = _loot != ""
+	if _loot:
+		_loot_sprite.texture = _hoard.texture(_loot)
+		_loot_sprite.scale = Vector2.ONE * _hoard.PIECE / _loot_sprite.texture.get_width()
+		_loot_sprite.position = _mouth()[0] + Vector2(0, 5.0 - hop)
+		_loot_sprite.rotation = sin(_time * 6.0) * 0.2
+
 	var asleep := animation == "coiled" and _state == "sleep"
 	for i in _snores.size():
 		var rise := fposmod(_time * 0.4 + i / 3.0, 1.0)
@@ -399,7 +611,7 @@ func _show() -> void:
 ## The click area. Windows also clips drawing to it, so it covers the whole
 ## animation, the hop, and the sleeping z's.
 func _set_shape(animation: String, mirrored: bool) -> void:
-	var key := "%s %s" % [animation, mirrored]
+	var key := "%s %s %s" % [animation, mirrored, _loot]
 	if key == _shape_key:
 		return
 	_shape_key = key
@@ -412,6 +624,11 @@ func _set_shape(animation: String, mirrored: bool) -> void:
 		for corner: Vector2 in [Vector2(0.1, 0.2), Vector2(0.4, 0.2), Vector2(0.4, 0.62)]:
 			var x := 1.0 - corner.x if mirrored else corner.x
 			points.append(Vector2(x, corner.y) * _size)
+	if _loot:
+		for spot: PackedVector2Array in _mouths[animation]:
+			var at := Vector2(_size.x - spot[0].x if mirrored else spot[0].x, spot[0].y + 5.0)
+			for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+				points.append(at + corner * _hoard.PIECE * 0.7)
 	if animation == "fire":
 		for corner: Vector2 in [Vector2(-MARGIN, 0), Vector2(-MARGIN, _size.y), Vector2(_size.x * 0.3, _size.y)]:
 			points.append(Vector2(_size.x - corner.x if mirrored else corner.x, corner.y))

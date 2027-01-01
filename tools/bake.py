@@ -4,7 +4,8 @@ blender --background --factory-startup --python tools/bake.py -- bramble.glb art
 
 The standing model faces -Y and stands along Z, its sides being +X and -X.
 Frames face left; the app mirrors them for right. "names" limits what is rendered,
-such as "walk,fly", or for a few frames only, "settle:10+20".
+such as "walk,fly", or for a few frames only, "settle:10+20"; "mouths" renders nothing
+and only updates where the mouth is in each picture.
 """
 import json
 import math
@@ -20,7 +21,8 @@ from bpy_extras.object_utils import world_to_camera_view
 
 args = sys.argv[sys.argv.index("--") + 1:]
 STANDING, OUT = args[:2]
-ONLY = {n: f for n, _, f in (a.partition(":") for a in args[2].split(","))} if len(args) > 2 else None
+JUST_MOUTHS = args[2:] == ["mouths"]
+ONLY = {n: f for n, _, f in (a.partition(":") for a in args[2].split(","))} if len(args) > 2 and not JUST_MOUTHS else None
 
 # The canvas, in model units and in pixels (twice the size shown on screen).
 PIXELS = (456, 440)
@@ -194,6 +196,8 @@ def hull(points):
 
 def snap(scene, name, index):
     """Render one frame, add paper grain and note where the drawing reaches."""
+    if JUST_MOUTHS:
+        return
     path = os.path.abspath(f"{OUT}/{name}/{index:03d}.png")
     scene.render.filepath = path
     bpy.ops.render.render(write_still=True)
@@ -925,7 +929,7 @@ def animation(name, count, pose_at, wing_at, yaw_at=lambda i: 0.0, shut=lambda i
         close_eyes(shut(i))
         if jaw_at:
             open_mouth(jaw_at(i))
-            note_mouth(name)
+        note_mouth(name)
         snap(scene, name, i)
     clear_wings()
     if jaw_at:
@@ -1206,7 +1210,7 @@ def curled(progress, breath=0.0):
 
 
 def curl_frames(name, count, progress_at, breath_at=lambda i: 0.0):
-    if not wanted(name):
+    if JUST_MOUTHS or not wanted(name):
         return
     for i in frames(name, count):
         tilt, temporary = curled(progress_at(i), breath_at(i))
@@ -1239,8 +1243,8 @@ path = f"{OUT}/frames.json"
 data = json.load(open(path)) if os.path.exists(path) else {}
 for name, points in hulls.items():
     data[name] = {"count": counts[name], "hull": points}
-    if name in mouths:  # for the flames: x and y of the mouth, then of a point ahead
-        data[name]["mouth"] = mouths[name]
+for name, spots in mouths.items():  # x and y of the mouth, then of a point ahead of it
+    data[name]["mouth"] = spots
 with open(path, "w") as file:
     json.dump(data, file)
 print("DONE", {n: c for n, c in counts.items()})
