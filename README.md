@@ -54,6 +54,7 @@ small arrow beside the clock. Before deleting the program, switch off "Start wit
 | **Drag** him | dangles by the tail, then flies down when you let go |
 | **Throw** him | hits the edge of the screen |
 | **Click his treasure** | comes to defend it |
+| **Wiggle the pointer** over a scorch mark | has it rubbed away |
 | **Right-click** him, or click the tray icon | shows his menu: chaos, size, sound, videos, music, start with Windows, send away and quit |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>B</kbd>, in any app | goes away with his treasure, or comes back |
 
@@ -108,6 +109,15 @@ On Full menace only, he sometimes swoops in, grabs the mouse pointer and carries
 lets go after 1.8 seconds, or at once if you shake the mouse or press a mouse button. He never takes
 the pointer while a button is held or something is full screen, and leaves it alone for at least 90
 seconds afterwards.
+
+</details>
+
+<details>
+<summary><b>Scorch marks</b></summary>
+
+Where his fire ends, little flames burn for a few seconds and leave a sooty mark for about a minute.
+Wiggle the pointer over it to rub it away. Clicks go straight through it. There are never more than
+three, none on Calm, and they clear when something is full screen or he is sent away.
 
 </details>
 

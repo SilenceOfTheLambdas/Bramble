@@ -31,6 +31,9 @@ var perches: Array[Dictionary] = []
 ## Whether a mouse button is held or something is full screen. Only kept up to date
 ## between watch(true) and watch(false); otherwise it plays safe.
 var busy := true
+## Whether something is full screen. Only kept up to date while watch_screen is on.
+var full := false
+var _watching_screen := false
 
 var _pipe: FileAccess
 var _helper := 0
@@ -56,6 +59,13 @@ func can_watch() -> bool:
 func watch(on: bool) -> void:
 	busy = true
 	tell("watch" if on else "rest")
+
+
+func watch_screen(on: bool) -> void:
+	if on != _watching_screen:
+		_watching_screen = on
+		full = false
+		tell("screen on" if on else "screen off")
 
 
 func look_for_perches() -> void:
@@ -95,6 +105,8 @@ func _process(_delta: float) -> void:
 			pressed.emit()
 		elif word in ["busy", "free"]:
 			busy = word == "busy"
+		elif word in ["full", "clear"]:
+			full = _watching_screen and word == "full"
 		elif word == "second":
 			second.emit()
 		elif word == "called":

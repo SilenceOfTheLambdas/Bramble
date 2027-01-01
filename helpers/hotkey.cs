@@ -124,6 +124,8 @@ static class Hotkey
     static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll")]
+    static extern bool SetLayeredWindowAttributes(IntPtr window, uint key, byte alpha, uint flags);
+    [DllImport("user32.dll")]
     static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
 
     [DllImport("user32.dll")]
@@ -162,6 +164,7 @@ static class Hotkey
             {
                 case "watch": asked = true; watching = true; break;
                 case "rest": watching = false; break;
+                case "screen": WatchScreen(parts[1] == "on"); break;
                 case "single": BeTheOnlyOne(); break;
                 case "startup": StartUp(parts[1]); break;
                 case "perches": ListPerches(); break;
@@ -178,6 +181,10 @@ static class Hotkey
                 case "unfollow":
                     lock (Followed) follow = IntPtr.Zero;
                     break;
+                case "through":
+                    var mark = new IntPtr(long.Parse(parts[1]));
+                    Begin(() => LetClicksThrough(mark));
+                    break;
                 case "hide":
                     var window = new IntPtr(long.Parse(parts[1]));
                     Begin(() => KeepOffTaskbar(window));
@@ -185,6 +192,22 @@ static class Hotkey
             }
         }
         watching = false;
+    }
+
+    // For scorch marks. Godot's own setting only passes clicks to Bramble's other windows.
+    static void LetClicksThrough(IntPtr window)
+    {
+        const int ExtendedStyle = -20, ClickThrough = 0x20, Layered = 0x80000, ByAlpha = 2;
+        while (IsWindow(window))
+        {
+            int style = GetWindowLong(window, ExtendedStyle);
+            if ((style & (ClickThrough | Layered)) != (ClickThrough | Layered))
+            {
+                SetWindowLong(window, ExtendedStyle, style | ClickThrough | Layered);
+                SetLayeredWindowAttributes(window, 0, 255, ByAlpha);
+            }
+            Thread.Sleep(100);
+        }
     }
 
     // Tool windows have no taskbar button. Godot sets the style again now and then.
@@ -244,6 +267,25 @@ static class Hotkey
     {
         int state;  // 2 to 4: a full-screen app, a full-screen game, or a presentation
         return SHQueryUserNotificationState(out state) == 0 && state >= 2 && state <= 4;
+    }
+
+    static Timer screenTimer;
+
+    // Says "full" or "clear" while scorch marks are about, so that they stay off full-screen apps.
+    static void WatchScreen(bool on)
+    {
+        if (screenTimer != null)
+            screenTimer.Dispose();
+        screenTimer = null;
+        bool? said = null;
+        if (on)
+            screenTimer = new Timer(delegate
+            {
+                bool full = IsFullScreen();
+                if (full != said)
+                    Say(full ? "full" : "clear");
+                said = full;
+            }, null, 0, 500);
     }
 
     static void Watch()

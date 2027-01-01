@@ -101,6 +101,10 @@ const STILL_FPS := 30
 const AWAY_FPS := 10
 ## Clips that are still enough for that, unless the window is moving.
 const STILL := ["idle", "coiled", "dangle", "view"]
+
+## How far the flames carry, where the mark they leave goes.
+const FLAME_REACH := 78.0
+const MOST_SCORCHES := 3
 ## Before sleeping Bramble wanders a little, turns back, then circles on the spot.
 const POTTER_SECONDS := 7.0
 
@@ -166,6 +170,8 @@ var _hulls := {}
 var _mouths := {}
 var _sprite := Sprite2D.new()
 var _flames := preload("res://flames.gd").new()
+const Scorch := preload("res://scorch.gd")
+var _scorches: Array[Window] = []
 var _snores: Array[Label] = []
 ## Size of the picture; the window also has a margin on each side.
 var _size := Vector2.ZERO
@@ -433,6 +439,7 @@ func _process(delta: float) -> void:
 	if _snapshot_path:
 		return
 	_set_frame_rate()
+	_mind_scorches()
 	if _state == "away":
 		return
 	_time += delta
@@ -456,6 +463,32 @@ func _process(delta: float) -> void:
 	elif not _flames.is_out():
 		_flames.put_out()
 	_show()
+
+
+## Leaves a mark at a point in Bramble's window, unless he is calm or something is full screen.
+func _scorch(spot: Vector2) -> void:
+	var at := Vector2(get_window().position) + spot
+	if _snapshot_path or _menu.chaos == 0 or _hotkey.full or DisplayServer.get_screen_from_rect(Rect2(at, Vector2.ONE)) < 0:
+		return
+	if _scorches.size() >= MOST_SCORCHES:
+		_scorches.pop_front().queue_free()
+	var mark := Scorch.new()
+	mark.place(at, _ratio / 1.28)
+	mark.tree_exiting.connect(func() -> void: _scorches.erase(mark))
+	_scorches.append(mark)
+	add_child(mark)
+	if DisplayServer.get_name() == "Windows":
+		_hotkey.tell("through %d" % DisplayServer.window_get_native_handle(DisplayServer.WINDOW_HANDLE, mark.get_window_id()))
+	_stay_in_front()
+
+
+## Marks go when Bramble does, when he is calmed, and when anything takes the whole screen.
+func _mind_scorches() -> void:
+	if _state in ["away", "leave"] or _menu.chaos == 0 or _hotkey.full:
+		for mark in _scorches:
+			mark.queue_free()
+		_scorches.clear()
+	_hotkey.watch_screen(_clip == "fire" or not _scorches.is_empty())
 
 
 ## Moving the window is slow, even to where it already is.
@@ -510,6 +543,8 @@ func _breathe_fire(delta: float) -> void:
 	var strength := smoothstep(0.37, 0.44, _progress) * smoothstep(0.74, 0.68, _progress)
 	_flames.advance(delta, from, heading, strength)
 	var before := _progress - delta / MOVES["fire"]
+	if before < 0.55 and _progress >= 0.55:
+		_scorch(mouth[0] + heading * FLAME_REACH * _ratio)
 	for at: float in [0.76, 0.79, 0.82]:
 		if before < at and _progress >= at:
 			_flames.smoke(from, heading)
