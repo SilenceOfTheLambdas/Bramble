@@ -122,8 +122,16 @@ def bonk():
     return thud + knock + wobble
 
 
+def purr():
+    t = times(1.2)
+    flutter = (0.5 + 0.5 * np.sin(2 * np.pi * 27 * t)) ** 3
+    throat = buzz(curve(t, (0, 62), (0.6, 70), (1.2, 60)), 30)
+    voice = band(throat, 240, 1.2) + 0.5 * band(noise(t), 450, 1.0)
+    return voice * (0.15 + flutter) * curve(t, (0, 0), (0.15, 1), (0.55, 0.8), (0.85, 1), (1.2, 0))
+
+
 OUT.mkdir(parents=True, exist_ok=True)
-for make in (flap, inhale, roar, clink, snore, chirp, growl, yelp, bonk):
+for make in (flap, inhale, roar, clink, snore, chirp, growl, yelp, bonk, purr):
     sound = make()
     sound = sound - sound.mean()
     edge = int(0.004 * RATE)  # no clicks at either end

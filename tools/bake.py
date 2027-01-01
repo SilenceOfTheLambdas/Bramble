@@ -1583,6 +1583,76 @@ animation("cowon", 8, lambda i: blend(drifting(0.0), cow_pose(0.0), ease(at(i, 8
           shut=lambda i: at(i, 8) < 0.4)
 
 
+# ---- Being stroked: leaning into the hand, and rolling over as a treat. The loops start and
+# ---- end on the same pose, and the other clips are also played backwards to get up again.
+N_PETON, N_PET, N_ROLLON, N_ROLL = 12, 32, 20, 32
+
+
+def leaning(p):
+    """Head pushed up into the hand, rubbing from side to side; tail thumping."""
+    rub = math.sin(p * math.tau * 2)
+    world = dict(legs(0.01, -0.035, 0)[0])
+    for name, share, up in (("neck1", 0.25, -10), ("neck2", 0.6, -18), ("head", 1.0, -6)):
+        world[name] = rot("Z", (14 + 8 * rub) * share) @ rot("Y", 24 * rub * share) @ rot("X", up + 5 * abs(rub))
+    for j, name in enumerate(("tail1", "tail2", "tail3")):
+        world[name] = rot("X", math.sin(p * math.tau * 4 - j * 0.7) * (5 + j * 8)) @ rot("Z", math.sin(p * math.tau * 2 - j * 0.8) * (6 + j * 7))
+    return posed(world, -0.035)
+
+
+def pet_tilt(p):
+    return 7 + 4 * math.sin(p * math.tau * 2)
+
+
+animation("peton", N_PETON, lambda i: blend(stand, leaning(0.0), ease(at(i, N_PETON))),
+          lambda i: standing(0.0), yaw_at=lambda i: 32 * ease(at(i, N_PETON)),
+          tilt_at=lambda i: (pet_tilt(0.0) * ease(at(i, N_PETON)), 0.0), shut=lambda i: at(i, N_PETON) > 0.5)
+animation("pet", N_PET, lambda i: leaning(i / N_PET), lambda i: standing(5 * math.sin(i / N_PET * math.tau * 4)),
+          yaw_at=lambda i: 32, tilt_at=lambda i: (pet_tilt(i / N_PET), 0.0), shut=lambda i: True)
+
+
+def on_back(p, over):
+    """Lying down, and as "over" goes to 1, on its back with its paws waving."""
+    wave = math.sin(p * math.tau * 2)
+    world = dict(lying(0.0)[0])
+    for name, turn, up in (("neck1", 0.25, 12), ("neck2", 0.6, 8), ("head", 1.0, -4)):
+        world[name] = rot("Z", 22 * turn * over) @ rot("Y", 20 * wave * turn * over) @ rot("X", up)
+    for j, name in enumerate(("tail1", "tail2", "tail3")):
+        world[name] = rot("X", (-6, -2, -22)[j]) @ rot("Z", math.sin(p * math.tau - j * 0.9) * (6 + j * 10))
+    up_world = dict(world)
+    for j, side in enumerate("LR"):
+        w = math.sin(p * math.tau * 2 + j * math.pi)
+        limbs(up_world, "arm", side, -40 + 18 * w, 20 + 35 * w, 60, 10 + 14 * j)
+        limbs(up_world, "leg", side, -46 - 14 * w, 30 + 30 * w, 30, 12 + 18 * j)
+    return blend(posed(world, -0.17), posed(up_world, -0.17), over)
+
+
+def going_over(t):
+    return ease((t - 0.4) / 0.6)
+
+
+def rolled_by(over):
+    return -116 * over, 0.2 * math.sin(over * math.pi) - 0.05 * over
+
+
+def dropping(i):
+    t = at(i, N_ROLLON)
+    return through([(0, leaning(0.0)), (0.42, on_back(0.0, 0.0)), (1, on_back(0.0, 1.0))], t) if t < 0.42 else on_back(0.0, going_over(t))
+
+
+def drop_tilt(i):
+    t = at(i, N_ROLLON)
+    roll, rise = rolled_by(going_over(t))
+    return pet_tilt(0.0) * (1 - ease(t / 0.4)) + roll, rise
+
+
+animation("rollon", N_ROLLON, dropping,
+          lambda i: (lambda side: folding_wing(side, ease(at(i, N_ROLLON) / 0.6))),
+          yaw_at=lambda i: 32 - 7 * ease(at(i, N_ROLLON)), tilt_at=drop_tilt,
+          jaw_at=lambda i: 12 * going_over(at(i, N_ROLLON)), shut=lambda i: True)
+animation("roll", N_ROLL, lambda i: on_back(i / N_ROLL, 1.0), lambda i: (lambda side: folding_wing(side, 1.0)),
+          yaw_at=lambda i: 25, tilt_at=lambda i: rolled_by(1.0), jaw_at=lambda i: 12.0, shut=lambda i: True)
+
+
 # ---- Curling up to sleep: the posed dragon is bent round into a ring. ----------
 CURVE = 3.5  # radians of bend per unit of length when fully curled
 MIDDLE = -0.22  # the point along the body that the bend is measured from

@@ -104,6 +104,19 @@ const STILL := ["idle", "coiled", "dangle", "view"]
 
 ## How far the flames carry, where the mark they leave goes.
 const FLAME_REACH := 78.0
+
+## Stroking: the pointer going back and forth over Bramble with no button down. It takes this
+## many changes of direction to begin, each after this much travel, and stops this long after
+## the last one.
+const STROKES := 3
+const STROKE_TRAVEL := 12.0
+const STROKE_LASTS := 1.0
+## Stroking on for this long earns the roll over, then not again for a while.
+const TREAT_AFTER := 4.5
+const TREAT_REST := 60.0
+## On Full menace, this much is too much.
+const TOO_MUCH := 11.0
+const SULK := 10.0
 const MOST_SCORCHES := 3
 ## Before sleeping Bramble wanders a little, turns back, then circles on the spot.
 const POTTER_SECONDS := 7.0
@@ -119,6 +132,7 @@ const MOVES := {
 	"settledown": 3.6, "slip": 2.3,
 	"plonk": 2.0, "peek": 2.8, "laugh": 3.2, "fright": 3.0, "cheer": 2.6,
 	"cue": 0.8, "bopdown": 1.1, "spinup": 0.6, "cowon": 0.5,
+	"peton": 0.4, "rollon": 0.9,
 }
 
 ## How many seconds each activity lasts (shortest, longest).
@@ -139,6 +153,7 @@ const DURATIONS := {
 	"watch": Vector2(0, 0),
 	"view": Vector2(120, 300),
 	"dance": Vector2(20, 40),
+	"pet": Vector2(600, 600),  # lasts as long as the stroking
 }
 
 ## What Bramble likes to do after walking or idling, for each level of chaos.
@@ -252,6 +267,20 @@ var _dance_up := true
 var _cow := false
 var _cow_chance := COW_CHANCE
 var _stars := preload("res://stars.gd").new()
+var _hearts := preload("res://hearts.gd").new()
+## How the stroking is going: where the pointer was, which way it was going, how far it has
+## gone that way, and when it last turned back.
+var _stroke_from := Vector2i.ZERO
+var _stroke_way := Vector2.ZERO
+var _stroke_travel := 0.0
+var _strokes: Array[float] = []
+var _stroked := false
+var _petted := 0.0
+var _treating := false
+var _treat_rest := 0.0
+var _sulk := 0.0
+var _purr_rest := 0.0
+var _huffing := false
 var _time := 0.0
 var _hop := 0.0
 var _x := 0.0
@@ -280,6 +309,8 @@ func _ready() -> void:
 	add_child(_loot_sprite)
 	_add_snores()
 	add_child(_stars)
+	add_child(_hearts)
+	_hearts.visible = false
 
 	# "--snapshot <file> <progress> <clip>" saves one frame and quits.
 	# "--state <activity>" starts Bramble off doing that.
@@ -448,6 +479,7 @@ func _process(delta: float) -> void:
 	_video_rest = maxf(_video_rest - delta, 0.0)
 	_dance_rest = maxf(_dance_rest - delta, 0.0)
 	_notice_drag()
+	_mind_petting(delta)
 	_mind_video()
 	var clip := _clip
 	var before := _progress
@@ -460,6 +492,9 @@ func _process(delta: float) -> void:
 	_move(delta)
 	if _clip == "fire":
 		_breathe_fire(delta)
+	elif _huffing:  # a puff of smoke, for too much fuss
+		_flames.advance(delta, _mouth()[0] / _ratio, _mouth()[1], 0.0)
+		_huffing = not _flames.is_out()
 	elif not _flames.is_out():
 		_flames.put_out()
 	_show()
@@ -489,6 +524,70 @@ func _mind_scorches() -> void:
 			mark.queue_free()
 		_scorches.clear()
 	_hotkey.watch_screen(_clip == "fire" or not _scorches.is_empty())
+
+
+## Whether the pointer is being run back and forth over Bramble.
+func _is_being_stroked() -> bool:
+	var pointer := _pointer()
+	var moved := Vector2(pointer - _stroke_from)
+	_stroke_from = pointer
+	var on_him := Geometry2D.is_point_in_polygon(Vector2(pointer - get_window().position), get_window().mouse_passthrough_polygon)
+	if not on_him or _pressed or _menu.visible:
+		_strokes.clear()
+		_stroke_travel = 0.0
+		return false
+	if moved.length() >= 1.0:
+		if moved.dot(_stroke_way) < 0.0:
+			if _stroke_travel >= STROKE_TRAVEL:
+				_strokes.append(_time)
+			_stroke_travel = 0.0
+		_stroke_way = moved.normalized()
+		_stroke_travel += moved.length()
+	while _strokes and _time - _strokes[0] > 2.0:
+		_strokes.pop_front()
+	if not _strokes or _time - _strokes[-1] > STROKE_LASTS:
+		return false
+	return _stroked or _strokes.size() >= STROKES
+
+
+## Starts, keeps up and ends the fuss. Asleep, he only purrs.
+func _mind_petting(delta: float) -> void:
+	_treat_rest = maxf(_treat_rest - delta, 0.0)
+	_purr_rest = maxf(_purr_rest - delta, 0.0)
+	_sulk = maxf(_sulk - delta, 0.0)
+	var was := _stroked
+	var free := _sulk <= 0.0 and _state in ["walk", "idle", "potter", "pet", "sleep", "perch"]
+	_stroked = free and _is_being_stroked()
+	if not _stroked:
+		if was and _treating:
+			_treating = false
+			_treat_rest = TREAT_REST
+		_petted = 0.0
+		if _state == "pet":
+			_start("idle")
+		return
+	if _purr_rest <= 0.0:
+		_voice.play("purr")
+		_purr_rest = 1.15
+	if _state in ["walk", "idle", "potter"] and _altitude <= 0.0 and not _on_perch and _clip in ["idle", "walk", "setoff", "halt", "halthalf"]:
+		_start("pet")
+	if _state != "pet" or _clip not in ["pet", "rollon", "roll"]:
+		return
+	_petted += delta
+	if _petted >= TREAT_AFTER and _treat_rest <= 0.0:
+		_treating = true
+	if _menu.chaos == 2 and _petted >= TOO_MUCH:  # enough!
+		var mouth := _mouth()
+		_flames.smoke(mouth[0] / _ratio, mouth[1])
+		_flames.smoke(mouth[0] / _ratio, mouth[1].rotated(-0.5))
+		_huffing = true
+		_voice.play("growl")
+		_treating = false
+		_treat_rest = TREAT_REST
+		_sulk = SULK
+		_stroked = false
+		_strokes.clear()
+		_start("idle")
 
 
 ## Moving the window is slow, even to where it already is.
@@ -593,6 +692,10 @@ func _play(delta: float) -> void:
 			pace = -1.3
 		elif (_clip in DANCE_STEPS or _clip == "cowon") and not _dance_up:
 			pace = -1.0
+		elif _clip == "peton" and _state != "pet":
+			pace = -1.0
+		elif _clip == "rollon" and not (_state == "pet" and _treating):
+			pace = -1.3  # back onto his feet
 		elif _clip == "circle" and _state not in ["circle", "sleep"]:
 			pace = 2.0  # woken while circling: hurry round
 		if _rushing():
@@ -610,13 +713,29 @@ func _play(delta: float) -> void:
 		pace = RUSH_FLAPS
 	elif _clip == "view" and _state != "view":
 		pace = 3.0  # get to where the pictures match
-	_progress += delta * pace / {"idle": IDLE_CYCLE, "walk": WALK_CYCLE, "fly": 1.0 / FLAPS_PER_SECOND, "coiled": BREATH_CYCLE, "dangle": 4.2, "view": 5.0, "held": 0.9, "tumble": 0.5}[_clip]
+	elif _clip == "idle" and _state == "pet":
+		pace = 5.0  # get to where the pictures match
+	elif _clip in ["pet", "roll"] and _state != "pet":
+		pace = 2.5
+	_progress += delta * pace / {"pet": 1.6, "roll": 1.5, "idle": IDLE_CYCLE, "walk": WALK_CYCLE, "fly": 1.0 / FLAPS_PER_SECOND, "coiled": BREATH_CYCLE, "dangle": 4.2, "view": 5.0, "held": 0.9, "tumble": 0.5}[_clip]
 	var wrapped := _progress >= 1.0
 	_progress = fposmod(_progress, 1.0)
 	match _clip:
 		"idle":
-			if wrapped and _state != "idle":
+			if _state == "pet":
+				if wrapped or (before < 0.5 and _progress >= 0.5):
+					_leave_standing()
+			elif wrapped and _state != "idle":
 				_leave_standing()
+		"pet":  # the rubbing is level half way round as well as at the start
+			var level := wrapped or (before < 0.5 and _progress >= 0.5)
+			if level and _state != "pet":
+				_begin("peton", 1.0)
+			elif wrapped and _treating:
+				_begin("rollon")
+		"roll":
+			if wrapped and not (_state == "pet" and _treating):
+				_begin("rollon", 1.0)
 		"coiled":
 			if _state != "sleep":  # the breathing is slight enough to wake at any point
 				_begin("settle", 1.0)
@@ -669,6 +788,8 @@ func _leave_standing() -> void:
 			_begin("takeoff")
 		return
 	match _state:
+		"pet":
+			_begin("peton")
 		"fly":
 			_begin("takeoff")
 		"sleep":
@@ -778,6 +899,13 @@ func _finish(at_end: bool) -> void:
 				_begin("cow")
 			else:
 				_next_dance_step(0)
+		"peton":
+			if at_end:
+				_begin("pet")
+			else:
+				_leave_standing()
+		"rollon":
+			_begin("roll" if at_end else "pet")
 		"pickup":
 			_begin("held")
 		"letgo":
@@ -1769,6 +1897,17 @@ func _show() -> void:
 		var crown: Vector2 = _mouths["dazed"][picked[1]][2]
 		_stars.position = Vector2((_size.x - crown.x if mirrored else crown.x) + _margin, crown.y - 2.0)
 
+	_hearts.visible = _stroked
+	if _stroked:
+		var head := Vector2(_size.x * 0.3, _size.y * 0.5)  # curled up or lying on a window
+		if animation not in ["coiled", "dangle", "settledown"]:
+			# The top of the head, or for older pictures, a little above the mouth.
+			var spots: PackedVector2Array = _mouths[animation][picked[1]]
+			head = spots[2] if spots.size() > 2 else spots[0] - Vector2(0, 25.0 * _ratio)
+		if mirrored:
+			head.x = _size.x - head.x
+		_hearts.scale = Vector2.ONE * _ratio
+		_hearts.position = Vector2(head.x + _margin, maxf(head.y, 46.0 * _ratio))
 	var asleep := (animation == "coiled" and _state == "sleep") or (animation == "dangle" and _state == "perch")
 	for i in _snores.size():
 		var rise := fposmod(_time * 0.4 + i / 3.0, 1.0)
@@ -1790,7 +1929,7 @@ func _perch_shift(mirrored: bool) -> Vector2:
 ## The click area. Windows also clips drawing to it, so it covers the whole
 ## animation, the hop, and the sleeping z's.
 func _set_shape(animation: String, mirrored: bool) -> void:
-	var key := "%s %s %s" % [animation, mirrored, _loot]
+	var key := "%s %s %s %s" % [animation, mirrored, _loot, _stroked]
 	if key == _shape_key:
 		return
 	_shape_key = key
@@ -1814,6 +1953,9 @@ func _set_shape(animation: String, mirrored: bool) -> void:
 	if animation == "fire":
 		for corner: Vector2 in [Vector2(-_margin, 0), Vector2(-_margin, _size.y), Vector2(_size.x * 0.3, _size.y)]:
 			points.append(Vector2(_size.x - corner.x if mirrored else corner.x, corner.y))
+	if _stroked:  # room for the hearts
+		for corner: Vector2 in [Vector2(-_margin * 0.5, 0.0), Vector2(_size.x + _margin * 0.5, 0.0)]:
+			points.append(corner)
 	if animation in LOOSE:
 		points = [Vector2(-_margin, 0), Vector2(_size.x + _margin, 0), _size + Vector2(_margin, 0), Vector2(-_margin, _size.y)]
 	for i in points.size():
@@ -1853,7 +1995,7 @@ func _click() -> void:
 	if _state == "thrown":
 		return
 	_voice.play("chirp")
-	if _state in ["potter", "circle", "sleep", "perch", "view", "dance"]:
+	if _state in ["potter", "circle", "sleep", "perch", "view", "dance", "pet"]:
 		_start("idle")
 	elif _clip in ["idle", "walk"]:
 		_hop = 0.4
