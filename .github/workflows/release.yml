@@ -92,7 +92,11 @@ jobs:
           $zip = 'build\Bramble-windows.zip'
           $how = 'Download **Bramble-windows.zip**, unzip it and open `Bramble.exe`. Keep `hotkey.exe` beside it. The program is not signed, so Windows may warn about it.'
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
-            gh release create $env:GITHUB_REF_NAME $zip --verify-tag --title "Bramble $env:GITHUB_REF_NAME" --notes $how --generate-notes
+            # The notes are this version's part of CHANGELOG.md.
+            $part = [regex]::Match((Get-Content CHANGELOG.md -Raw), "(?ms)^## $([regex]::Escape($env:GITHUB_REF_NAME))\b[^\n]*\n(.*?)(?=^## |\z)")
+            if (-not $part.Success) { throw "CHANGELOG.md has nothing about $env:GITHUB_REF_NAME" }
+            Set-Content "$env:RUNNER_TEMP\notes.md" "$($part.Groups[1].Value.Trim())`n`n$how"
+            gh release create $env:GITHUB_REF_NAME $zip --verify-tag --title "Bramble $env:GITHUB_REF_NAME" --notes-file "$env:RUNNER_TEMP\notes.md" --generate-notes
           } elseif ($env:GITHUB_REF_NAME -eq 'main') {
             gh release view latest-build *> $null
             if ($LASTEXITCODE -eq 0) { gh release delete latest-build --cleanup-tag --yes }

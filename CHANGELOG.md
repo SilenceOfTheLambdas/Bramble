@@ -1,0 +1,24 @@
+# Changelog
+
+What changed in each release of Bramble.
+
+## v1.1.0 (2027-01-01)
+
+### Added
+
+- **Comments on what you do.** Turn on *Comment on what I do* in his menu and Bramble now and then says something in a speech bubble about a game starting, a long session, a late night, your return, window hopping or music. His mouth moves as the words appear. It is off until you switch it on, and nothing leaves your PC.
+- **Petting.** Stroke him with the pointer for hearts and a purr, and now and then a roll onto his back. On Full menace, too much of it ends in a huff of smoke.
+- **Pointer pounce.** Leave the pointer lying near him and he may stalk it and pounce. Move it while he wiggles and he misses. He never moves your pointer, and never does this on Calm.
+- **Scorch marks.** His fire leaves a burning mark that dies down to soot. Wiggle the pointer over it to rub it away.
+
+## v1.0.0 (2027-01-01)
+
+The first release.
+
+- A 3D-animated western dragon who walks, flies, naps curled up and breathes fire.
+- A treasure hoard that he fetches for, nests on and guards.
+- Drag and throw him, including into the edges of the screen.
+- Resting on top of windows, watching videos with you and dancing to the beat of your music.
+- Pointer theft on Full menace, with limits.
+- A tray icon and menu for chaos level, size and sound, and Ctrl+Alt+B to send him away.
+- A packaged Windows program.
