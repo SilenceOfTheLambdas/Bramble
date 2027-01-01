@@ -16,6 +16,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
+from bpy_extras.object_utils import world_to_camera_view
 
 args = sys.argv[sys.argv.index("--") + 1:]
 STANDING, OUT = args[:2]
@@ -865,7 +866,51 @@ def opening(amount):
 trunk = cut("trunk", keep_wing=False)
 
 
-def animation(name, count, pose_at, wing_at, yaw_at=lambda i: 0.0, shut=lambda i: False, tilt_at=None):
+# The model's mouth is only drawn on. To open it, the skin under that line turns
+# about the corner of the mouth, and the faces stretched between become the inside.
+LIPS = [(-1.0, 0.195), (-0.869, 0.195), (-0.835, 0.235), (-0.80, 0.2515), (-0.74, 0.244), (-0.694, 0.255),
+        (-0.682, 0.235), (-0.668, 0.228), (-0.657, 0.24), (-0.656, 0.276), (-0.633, 0.302)]  # dips round the fang
+HINGE = Vector((0, -0.635, 0.29))
+MOUTH, AHEAD = Vector((0, -0.85, 0.20)), Vector((0, -1.1, 0.13))
+mouths = {}
+
+
+def jaw_weight(p):
+    if not -1.0 < p.y < -0.56 or p.z < 0.1:
+        return 0.0
+    line = next((z0 + (z1 - z0) * (p.y - y0) / (y1 - y0) for (y0, z0), (y1, z1) in zip(LIPS, LIPS[1:])
+                 if y0 <= p.y <= y1), 0.302)
+    return ease((-0.57 - p.y) / 0.09) if p.z < line else 0.0
+
+
+jaw = {v.index: (v.co.copy(), w) for v in trunk.data.vertices if (w := jaw_weight(v.co)) > 0}
+inside = [f.index for f in trunk.data.polygons
+          if any(i in jaw for i in f.vertices) and any(i not in jaw for i in f.vertices)
+          and f.center.y < -0.645 and f.center.z > 0.17]
+skin_of = {i: trunk.data.polygons[i].material_index for i in inside}
+ink = trunk.data.materials[1]
+for extra in (ink, flat_material("mouth", (92, 30, 30)), ink):  # the outline uses the slot after
+    trunk.data.materials.append(extra)
+MOUTH_SLOT = len(trunk.data.materials) - 2
+
+
+def open_mouth(degrees):
+    for i, (co, weight) in jaw.items():
+        trunk.data.vertices[i].co = HINGE + rot("X", degrees * weight) @ (co - HINGE)
+    for i in inside:
+        trunk.data.polygons[i].material_index = MOUTH_SLOT if degrees > 3 else skin_of[i]
+    trunk.data.update()
+
+
+def note_mouth(name):
+    """Where the mouth is on the picture, and a point ahead of it for the direction."""
+    bpy.context.view_layer.update()
+    turned = rig.matrix_world @ rig.pose.bones["head"].matrix @ rig.data.bones["head"].matrix_local.inverted()
+    spots = [world_to_camera_view(scene, scene.camera, turned @ p) for p in (MOUTH, AHEAD)]
+    mouths.setdefault(name, []).append([round(c, 1) for q in spots for c in (q.x * PIXELS[0], (1 - q.y) * PIXELS[1])])
+
+
+def animation(name, count, pose_at, wing_at, yaw_at=lambda i: 0.0, shut=lambda i: False, tilt_at=None, jaw_at=None):
     if not wanted(name):
         return
     body.hide_render = True
@@ -878,8 +923,13 @@ def animation(name, count, pose_at, wing_at, yaw_at=lambda i: 0.0, shut=lambda i
             rig.location.z += rise
         show_wings(wing_at(i))
         close_eyes(shut(i))
+        if jaw_at:
+            open_mouth(jaw_at(i))
+            note_mouth(name)
         snap(scene, name, i)
     clear_wings()
+    if jaw_at:
+        open_mouth(0)
     body.hide_render = False
     trunk.hide_render = True
 
@@ -950,6 +1000,42 @@ animation("land", 18,
           lambda i: through([(0, fly(0.0)), (0.4, STRETCH), (0.62, CROUCH), (1, stand)], leap(i)),
           lambda i: opening(1 - (leap(i) - 0.25) / 0.7),
           yaw_at=lambda i: FLY_YAW * (1 - ease(leap(i) / 0.85)))
+
+
+def braced(move, body_up, neck1, neck2, head):
+    """Feet planted, with the neck posed separately; positive angles reach forward and down."""
+    world = dict(legs(move, body_up, 0)[0])
+    world["neck1"], world["neck2"], world["head"] = rot("X", neck1), rot("X", neck2), rot("X", head)
+    return posed(world, body_up)
+
+
+# ---- Breathing fire: rear back for a big breath, then lunge and blast. ----------
+REARED, BLAST = braced(0.05, 0.03, -24, -36, -14), braced(-0.05, -0.07, 24, 26, 2)
+FIRE = 48
+
+
+def along(keys, t):
+    """Eases between numbers in the same way as "through" does for poses."""
+    for (t0, a), (t1, b) in zip(keys, keys[1:]):
+        if t <= t1:
+            return a + (b - a) * ease((t - t0) / (t1 - t0))
+    return keys[-1][1]
+
+
+def blasting(i):
+    t = leap(i, FIRE)
+    total, lift, grow = through([(0, stand), (0.24, REARED), (0.31, REARED), (0.40, BLAST), (0.74, BLAST), (1, stand)], t)
+    shake = math.sin(i * 2.4) * along([(0.36, 0), (0.42, 1), (0.70, 1), (0.76, 0)], t)
+    total = dict(total)
+    total["neck2"] = rot("X", 1.2 * shake) @ total["neck2"]
+    total["head"] = rot("X", 2.0 * shake) @ total["head"]
+    return total, lift, grow
+
+
+animation("fire", FIRE, blasting,
+          lambda i: opening(along([(0, 0), (0.28, 0.75), (0.36, 0.75), (0.44, 0.45), (0.72, 0.45), (0.95, 0)], leap(i, FIRE))),
+          yaw_at=lambda i: along([(0.05, 0), (0.38, 24), (0.74, 24), (0.98, 0)], leap(i, FIRE)),
+          jaw_at=lambda i: along([(0.05, 0), (0.24, 7), (0.32, 7), (0.39, 27), (0.72, 27), (0.82, 0)], leap(i, FIRE)))
 
 
 # Turning is a real movement: the head leads, the tail follows, the feet step
@@ -1153,6 +1239,8 @@ path = f"{OUT}/frames.json"
 data = json.load(open(path)) if os.path.exists(path) else {}
 for name, points in hulls.items():
     data[name] = {"count": counts[name], "hull": points}
+    if name in mouths:  # for the flames: x and y of the mouth, then of a point ahead
+        data[name]["mouth"] = mouths[name]
 with open(path, "w") as file:
     json.dump(data, file)
 print("DONE", {n: c for n, c in counts.items()})

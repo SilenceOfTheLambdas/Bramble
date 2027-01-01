@@ -4,6 +4,8 @@ extends Node2D
 
 ## Screen pixels per pixel of the rendered pictures.
 const SCALE := 0.45
+## Empty room on both sides of the picture, for the flames.
+const MARGIN := 130.0
 const WALK_CYCLE := 1.0
 const IDLE_CYCLE := 4.0
 const FLAPS_PER_SECOND := 1.6
@@ -25,7 +27,7 @@ const MOVES := {
 	"setoff": 0.5, "halt": 0.5, "halthalf": 0.5,
 	"takeoff": 0.75, "land": 0.8,
 	"turn": 1.2, "turnback": 1.2, "flyturn": 1.2, "flyturnback": 1.2,
-	"circle": 2.6, "settle": 3.2,
+	"circle": 2.6, "settle": 3.2, "fire": 2.2,
 }
 
 ## How many seconds each activity lasts (shortest, longest).
@@ -36,13 +38,18 @@ const DURATIONS := {
 	"circle": Vector2(0, 0),
 	"sleep": Vector2(10, 20),
 	"fly": Vector2(5, 9),
+	"fire": Vector2(0, 0),
 }
 
 var _frames := {}
 ## Outline of each animation in screen pixels, facing left.
 var _hulls := {}
+## Where the mouth is in each fire picture, and a point ahead of it.
+var _mouths: Array[PackedVector2Array] = []
 var _sprite := Sprite2D.new()
+var _flames := preload("res://flames.gd").new()
 var _snores: Array[Label] = []
+## Size of the picture; the window also has a margin on each side.
 var _size := Vector2.ZERO
 ## Height of the soles below the top of the window.
 var _floor := 0.0
@@ -68,9 +75,10 @@ var _snapshot_path := ""
 
 func _ready() -> void:
 	_load_frames()
-	_size = Vector2(get_window().size)
+	_size = _frames["idle"][0].get_size()
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	add_child(_sprite)
+	add_child(_flames)
 	_add_snores()
 
 	# "--snapshot <file> <progress> <clip>" saves one frame and quits.
@@ -81,14 +89,20 @@ func _ready() -> void:
 		_progress = args[2].to_float()
 		_clip = args[3]
 		_state = "sleep" if _clip == "coiled" else "idle"
+		if _clip == "fire":
+			var until := _progress
+			_progress = 0.0
+			while _progress < until:
+				_progress += 1.0 / 60.0 / MOVES["fire"]
+				_breathe_fire(1.0 / 60.0)
 		_show()
 		_save_snapshot()
 		return
 
 	var area := DisplayServer.screen_get_usable_rect()
 	var window := get_window()
-	_x = area.end.x - window.size.x - 40
-	window.position = Vector2i(int(_x), roundi(area.end.y - _floor))
+	_x = area.end.x - _size.x - 40
+	window.position = Vector2i(int(_x - MARGIN), roundi(area.end.y - _floor))
 	if args.size() == 2 and args[0] == "--state" and args[1] in DURATIONS:
 		# Asking for sleep shows the whole bedtime routine.
 		_start("potter" if args[1] == "sleep" else args[1])
@@ -111,6 +125,8 @@ func _load_frames() -> void:
 		for point: Array in data[animation].hull:
 			hull.append(Vector2(point[0], point[1]) * SCALE)
 		_hulls[animation] = hull
+		for spot: Array in data[animation].get("mouth", []):
+			_mouths.append(PackedVector2Array([Vector2(spot[0], spot[1]) * SCALE, Vector2(spot[2], spot[3]) * SCALE]))
 	_floor = _lowest("idle") - 5.0 * SCALE
 
 
@@ -128,7 +144,28 @@ func _process(delta: float) -> void:
 	_hop = maxf(_hop - delta, 0.0)
 	_play(delta)
 	_move(delta)
+	if _clip == "fire":
+		_breathe_fire(delta)
+	elif not _flames.is_out():
+		_flames.put_out()
 	_show()
+
+
+## Blows flames from the mouth, which moves with the pictures, then a little smoke.
+func _breathe_fire(delta: float) -> void:
+	var mouth := _mouths[clampi(int(_progress * _mouths.size()), 0, _mouths.size() - 1)]
+	var from := mouth[0]
+	var heading := mouth[1] - mouth[0]
+	if _direction > 0:
+		from.x = _size.x - from.x
+		heading.x = -heading.x
+	from.x += MARGIN
+	var strength := smoothstep(0.37, 0.44, _progress) * smoothstep(0.74, 0.68, _progress)
+	_flames.advance(delta, from, heading.normalized(), strength)
+	var before := _progress - delta / MOVES["fire"]
+	for at: float in [0.76, 0.79, 0.82]:
+		if before < at and _progress >= at:
+			_flames.smoke(from, heading.normalized())
 
 
 ## Moves the current clip on. Changes happen only where the pictures match.
@@ -190,6 +227,8 @@ func _leave_standing() -> void:
 			_begin("takeoff")
 		"sleep":
 			_begin("settle")
+		"fire":
+			_begin("fire")
 		"idle":
 			_begin("idle")
 		_:
@@ -227,6 +266,10 @@ func _finish(at_end: bool) -> void:
 				_start("sleep")
 			_begin("walk", phase)
 			_step_taken(phase)
+		"fire":
+			if _state == "fire":
+				_start("idle")
+			_leave_standing()
 		"settle":
 			if at_end:
 				_begin("coiled")
@@ -266,22 +309,26 @@ func _move(delta: float) -> void:
 
 	_x += heading * speed * delta
 	# Turning waits for the right moment in the step or wingbeat, so ask early.
-	var right_edge := area.end.x - window.size.x
+	var right_edge := area.end.x - _size.x
 	var ahead := (_x - area.position.x) if _direction < 0 else (right_edge - _x)
 	if _clip == "walk" and ahead < WALK_SPEED * (WALK_CYCLE + 0.4):
 		_wants_turn = true
 	elif _clip == "fly" and ahead < FLY_SPEED * (1.0 / FLAPS_PER_SECOND + 0.4):
 		_wants_turn = true
 	_x = clampf(_x, area.position.x, right_edge)
-	window.position = Vector2i(roundi(_x), roundi(area.end.y - _floor - _altitude))
+	window.position = Vector2i(roundi(_x - MARGIN), roundi(area.end.y - _floor - _altitude))
 
 
 func _next_state() -> String:
 	var roll := randf()
 	match _state:
 		"walk":
+			if roll < 0.15 and _has_room_for_fire():
+				return "fire"
 			return "idle" if roll < 0.7 else "fly"
 		"idle":
+			if roll < 0.15 and _has_room_for_fire():
+				return "fire"
 			if roll < 0.6:
 				return "walk"
 			return "potter" if roll < 0.8 else "fly"
@@ -290,6 +337,12 @@ func _next_state() -> String:
 		"circle":
 			return "sleep"
 	return "idle"
+
+
+## Flames would go off the screen if Bramble were facing a nearby edge.
+func _has_room_for_fire() -> bool:
+	var area := DisplayServer.screen_get_usable_rect()
+	return (_x - area.position.x if _direction < 0 else area.end.x - _size.x - _x) > MARGIN
 
 
 func _start(state: String) -> void:
@@ -328,7 +381,7 @@ func _show() -> void:
 	_sprite.texture = _frames[animation][picked[1]]
 	_sprite.flip_h = mirrored
 	_sprite.centered = false
-	_sprite.position = Vector2(0, -hop)
+	_sprite.position = Vector2(MARGIN, -hop)
 
 	var asleep := animation == "coiled" and _state == "sleep"
 	for i in _snores.size():
@@ -336,7 +389,7 @@ func _show() -> void:
 		var at := Vector2(0.3 - rise * 0.14, 0.52 - rise * 0.25) * _size
 		if mirrored:
 			at.x = _size.x - at.x - 10.0
-		_snores[i].position = at
+		_snores[i].position = at + Vector2(MARGIN, 0)
 		_snores[i].modulate.a = sin(rise * PI)
 		_snores[i].visible = asleep
 
@@ -359,6 +412,11 @@ func _set_shape(animation: String, mirrored: bool) -> void:
 		for corner: Vector2 in [Vector2(0.1, 0.2), Vector2(0.4, 0.2), Vector2(0.4, 0.62)]:
 			var x := 1.0 - corner.x if mirrored else corner.x
 			points.append(Vector2(x, corner.y) * _size)
+	if animation == "fire":
+		for corner: Vector2 in [Vector2(-MARGIN, 0), Vector2(-MARGIN, _size.y), Vector2(_size.x * 0.3, _size.y)]:
+			points.append(Vector2(_size.x - corner.x if mirrored else corner.x, corner.y))
+	for i in points.size():
+		points[i].x += MARGIN
 	get_window().mouse_passthrough_polygon = Geometry2D.convex_hull(points)
 
 

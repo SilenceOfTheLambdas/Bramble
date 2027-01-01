@@ -5,7 +5,7 @@ Inspired by Desktop Goose, with its own character and art.
 
 ## Status
 
-Early prototype: a see-through, always-on-top dragon that walks, waits, naps and flies on its own.
+Early prototype: a see-through, always-on-top dragon that walks, waits, naps, flies and breathes fire on its own.
 
 ## Run it
 
@@ -18,7 +18,7 @@ Needs [Godot 4.8](https://godotengine.org/). From this folder:
 - **Left-click** the dragon to make it hop, or to wake it up.
 - **Right-click** the dragon to send it away (quit).
 
-To start with a particular activity (`idle`, `walk`, `sleep` or `fly`), add `-- --state fly`. `sleep` plays the whole bedtime routine: a short wander, a circle on the spot, then curling up.
+To start with a particular activity (`idle`, `walk`, `sleep`, `fly` or `fire`), add `-- --state fly`. `sleep` plays the whole bedtime routine: a short wander, a circle on the spot, then curling up.
 
 ## Animations
 
@@ -36,7 +36,8 @@ blender --background --factory-startup --python tools/bake.py -- bramble.glb art
 - [x] Window test: transparent, always on top, click-through
 - [x] Dragon design approved
 - [x] Movement: walk, idle, fly, sleep
-- [ ] Mischief: fire, then the hoard
+- [x] Fire breathing
+- [ ] Mischief: the hoard
 - [ ] Controls: chaos slider (default "mildly annoying"), sounds, "go away" hotkey
 - [ ] Cursor theft (lowest priority)
 - [ ] Packaging: Windows, then Linux
