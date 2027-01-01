@@ -9,7 +9,10 @@ Early prototype: a see-through, always-on-top dragon that walks, waits, naps, fl
 
 ## Run it
 
-Needs [Godot 4.8](https://godotengine.org/). From this folder:
+Open `Bramble.exe`, which needs nothing else installed. Keep `hotkey.exe` beside it, or
+Ctrl+Alt+B will not work. To make them from this project, see [Packaging](#packaging).
+
+To run it from the project instead, you need [Godot 4.8](https://godotengine.org/). From this folder:
 
 ```powershell
 & C:\Projects\Godot_v4.8-stable_win64.exe --path .
@@ -19,6 +22,8 @@ Needs [Godot 4.8](https://godotengine.org/). From this folder:
 - **Left-click** the treasure to make the dragon come and defend it.
 - **Right-click** the dragon for a menu: chaos (calm, mildly annoying or full menace), size, sound and quit.
 - **Ctrl+Alt+B**, in any app, sends the dragon and its treasure away, or calls them back (Windows only).
+
+The menu settings and the treasure are remembered between runs.
 
 To start with a particular activity (`idle`, `walk`, `sleep`, `fly`, `fire`, `fetch`, `nest` or `guard`), add `-- --state fly`. `sleep` plays the whole bedtime routine: a short wander, a circle on the spot, then curling up.
 
@@ -40,6 +45,12 @@ into the pictures in `art/frames`. To change the look or a movement, edit
 blender --background --factory-startup --python tools/bake.py -- bramble.glb art/frames
 ```
 
+Then make the smaller copies in `art/small`, which are the ones Bramble loads:
+
+```powershell
+& C:\Projects\Godot_v4.8-stable_win64_console.exe --headless --path . --script tools/shrink.gd
+```
+
 ## Sounds
 
 The sounds are made from scratch by `tools/sounds.py`; `voice.gd` sets how loud each one is
@@ -50,6 +61,12 @@ and when it plays. Run the script again after changing it, with any Python that 
 Godot cannot hear keys while another app is in use, so `helpers/hotkey.exe` does it. It asks
 Windows for that one combination only, and ends when Bramble does. To rebuild it from
 `hotkey.cs`, run `helpers\build.ps1`.
+
+## Packaging
+
+`tools\package.ps1` builds the Windows program into `build\windows`, and a zip of it to share.
+It needs Godot's export templates (in Godot: Editor > Manage Export Templates). `tools\icon.ps1`
+makes the icon. The program is not signed, so Windows may warn about it on other PCs.
 
 ## Plan
 
@@ -62,6 +79,7 @@ Windows for that one combination only, and ends when Bramble does. To rebuild it
 - [x] "Go away" hotkey
 - [x] Sounds
 - [ ] Cursor theft (lowest priority)
-- [ ] Packaging: Windows, then Linux
+- [x] Packaging for Windows
+- [ ] Packaging for Linux
 
 Linux note: X11 should be feasible. Wayland restricts window placement and cursor movement.

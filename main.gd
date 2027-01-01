@@ -4,7 +4,8 @@ extends Node2D
 
 ## Screen pixels per pixel of the rendered pictures, at normal size.
 const NORMAL_SCALE := 0.36
-## The pictures are kept at this scale, the largest size on the menu, and shrunk to fit.
+## tools/shrink.gd makes the pictures at this scale, the largest size on the menu.
+## Run it again after changing this.
 const ART_SCALE := 0.45
 const WALK_CYCLE := 1.0
 const IDLE_CYCLE := 4.0
@@ -179,16 +180,11 @@ func _ready() -> void:
 
 
 func _load_frames() -> void:
-	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://art/frames/frames.json"))
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://art/small/frames.json"))
 	for animation: String in data:
 		var textures: Array[Texture2D] = []
 		for i in int(data[animation].count):
-			var image: Image = load("res://art/frames/%s/%03d.png" % [animation, i]).get_image()
-			image.convert(Image.FORMAT_RGBA8)
-			# Shrink once here: sharper than scaling while drawing, and uses less memory.
-			image.fix_alpha_edges()
-			image.resize(roundi(image.get_width() * ART_SCALE), roundi(image.get_height() * ART_SCALE), Image.INTERPOLATE_LANCZOS)
-			textures.append(ImageTexture.create_from_image(image))
+			textures.append(load("res://art/small/%s/%03d.png" % [animation, i]))
 		_frames[animation] = textures
 	_raw = data
 
