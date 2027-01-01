@@ -1,0 +1,1158 @@
+"""Render Bramble's animation frames from the 3D models.
+
+blender --background --factory-startup --python tools/bake.py -- bramble.glb art/frames [names]
+
+The standing model faces -Y and stands along Z, its sides being +X and -X.
+Frames face left; the app mirrors them for right. "names" limits what is rendered,
+such as "walk,fly", or for a few frames only, "settle:10+20".
+"""
+import json
+import math
+import os
+import sys
+
+import bmesh
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
+
+args = sys.argv[sys.argv.index("--") + 1:]
+STANDING, OUT = args[:2]
+ONLY = {n: f for n, _, f in (a.partition(":") for a in args[2].split(","))} if len(args) > 2 else None
+
+# The canvas, in model units and in pixels (twice the size shown on screen).
+PIXELS = (456, 440)
+WIDTH, FLOOR, BELOW = 2.4, -0.70, 0.26  # BELOW: room under the floor line
+HEIGHT = WIDTH * PIXELS[1] / PIXELS[0]
+INK = (43, 35, 33)  # the drawing's outline colour
+
+
+def linear(colour):
+    return tuple(((c / 255 + 0.055) / 1.055) ** 2.4 for c in colour) + (1.0,)
+
+
+# ------------------------------------------------------------------ look ----
+def noise(height, width, cell, seed):
+    """Smooth random field between -1 and 1 with features about "cell" pixels."""
+    rng = np.random.default_rng(seed)
+    grid = rng.uniform(-1, 1, (height // cell + 2, width // cell + 2))
+    y, x = np.arange(height) / cell, np.arange(width) / cell
+    y0, x0 = y.astype(int), x.astype(int)
+    fy, fx = (y - y0)[:, None], (x - x0)[None, :]
+    top = grid[y0][:, x0] * (1 - fx) + grid[y0][:, x0 + 1] * fx
+    bottom = grid[y0 + 1][:, x0] * (1 - fx) + grid[y0 + 1][:, x0 + 1] * fx
+    return top * (1 - fy) + bottom * fy
+
+
+GRAIN = (0.045 * noise(PIXELS[1], PIXELS[0], 2, 1) + 0.035 * noise(PIXELS[1], PIXELS[0], 9, 2))
+
+
+def recoloured(source):
+    """Nudge the model's texture onto the colours of the 2D drawing."""
+    width, height = source.size
+    rgba = np.empty(width * height * 4, dtype=np.float32)
+    source.pixels.foreach_get(rgba)
+    rgba = rgba.reshape(-1, 4)
+    r, g, b = rgba[:, 0].copy(), rgba[:, 1].copy(), rgba[:, 2].copy()
+    light = 0.3 * r + 0.6 * g + 0.1 * b
+    ink = light < 0.13
+    belly = light > 0.6
+    wing = ~ink & ~belly & (g < r * 1.12)
+    body = ~ink & ~belly & ~wing
+    for mask, factor in ((body, (0.965, 0.965, 0.89)), (wing, (0.96, 0.955, 0.9)), (belly, (0.99, 0.99, 0.95))):
+        rgba[mask, :3] *= factor
+    rgba[ink, :3] = np.array(INK) / 255
+    image = bpy.data.images.new(source.name + "_2d", width, height, alpha=True)
+    image.pixels.foreach_set(rgba.ravel())
+    image.update()
+    return image
+
+
+def flat_material(name, colour):
+    material = bpy.data.materials.new(name)
+    material.use_nodes = True
+    nodes = material.node_tree.nodes
+    nodes.clear()
+    emit = nodes.new("ShaderNodeEmission")
+    emit.inputs[0].default_value = linear(colour)
+    output = nodes.new("ShaderNodeOutputMaterial")
+    material.node_tree.links.new(emit.outputs[0], output.inputs[0])
+    return material
+
+
+def toon_material(texture):
+    """Two flat tones of the texture: the lit side and the shaded side."""
+    material = bpy.data.materials.new("toon")
+    material.use_nodes = True
+    nodes, links = material.node_tree.nodes, material.node_tree.links
+    nodes.clear()
+    image = nodes.new("ShaderNodeTexImage")
+    image.image = texture
+    diffuse = nodes.new("ShaderNodeBsdfDiffuse")
+    to_rgb = nodes.new("ShaderNodeShaderToRGB")
+    ramp = nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.interpolation = "CONSTANT"
+    ramp.color_ramp.elements[0].color = (0.62, 0.62, 0.62, 1)
+    ramp.color_ramp.elements[1].position = 0.3
+    ramp.color_ramp.elements[1].color = (1, 1, 1, 1)
+    multiply = nodes.new("ShaderNodeVectorMath")
+    multiply.operation = "MULTIPLY"
+    emit = nodes.new("ShaderNodeEmission")
+    output = nodes.new("ShaderNodeOutputMaterial")
+    links.new(diffuse.outputs[0], to_rgb.inputs[0])
+    links.new(to_rgb.outputs[0], ramp.inputs[0])
+    links.new(image.outputs[0], multiply.inputs[0])
+    links.new(ramp.outputs[0], multiply.inputs[1])
+    links.new(multiply.outputs[0], emit.inputs[0])
+    links.new(emit.outputs[0], output.inputs[0])
+    return material
+
+
+def load(path):
+    """Fresh scene holding the model, thinned, toon shaded and outlined."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    bpy.ops.import_scene.gltf(filepath=path)
+    body = next(o for o in scene.objects if o.type == "MESH")
+    bpy.context.view_layer.objects.active = body
+    body.select_set(True)
+    bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+
+    mesh = bmesh.new()
+    mesh.from_mesh(body.data)
+    bmesh.ops.remove_doubles(mesh, verts=mesh.verts, dist=0.0005)
+    mesh.to_mesh(body.data)
+    mesh.free()
+    thin = body.modifiers.new("thin", "DECIMATE")
+    thin.ratio = min(1.0, 80000 / len(body.data.polygons))
+    bpy.ops.object.modifier_apply(modifier=thin.name)
+
+    texture = next(n.image for n in body.data.materials[0].node_tree.nodes
+                   if n.type == "TEX_IMAGE" and any(l.to_socket.name == "Base Color" for l in n.outputs[0].links))
+    ink = flat_material("ink", INK)
+    ink.use_backface_culling = True
+    materials = [toon_material(recoloured(texture)), ink]
+    body.data.materials.clear()
+    for material in materials:
+        body.data.materials.append(material)
+
+    sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
+    sun.data.energy = 3.0
+    sun.data.use_shadow = False
+    sun.rotation_euler = (math.radians(40), math.radians(40), 0)
+    scene.collection.objects.link(sun)
+
+    scene.render.engine = "BLENDER_EEVEE"
+    scene.view_settings.view_transform = "Standard"
+    scene.render.film_transparent = True
+    scene.render.resolution_x, scene.render.resolution_y = PIXELS
+    scene.render.image_settings.color_mode = "RGBA"
+    return scene, body
+
+
+def outline(body, thickness):
+    shell = body.modifiers.new("outline", "SOLIDIFY")
+    shell.thickness = thickness
+    shell.offset = 1.0
+    shell.use_flip_normals = True
+    shell.material_offset = 1
+    shell.use_even_offset = False
+
+
+def camera(scene, direction):
+    data = bpy.data.cameras.new("cam")
+    data.type, data.ortho_scale = "ORTHO", WIDTH
+    cam = bpy.data.objects.new("cam", data)
+    scene.collection.objects.link(cam)
+    scene.camera = cam
+    d = Vector(direction).normalized()
+    cam.location = Vector((0, 0, FLOOR - BELOW + HEIGHT / 2)) + d * 8
+    cam.rotation_euler = (-d).to_track_quat("-Z", "Y").to_euler()
+
+
+# ---------------------------------------------------------------- output ----
+hulls, counts = {}, {}
+
+
+def hull(points):
+    points = sorted(set(points))
+
+    def half(sequence):
+        chain = []
+        for p in sequence:
+            while len(chain) > 1 and ((chain[-1][0] - chain[-2][0]) * (p[1] - chain[-2][1])
+                                      - (chain[-1][1] - chain[-2][1]) * (p[0] - chain[-2][0])) <= 0:
+                chain.pop()
+            chain.append(p)
+        return chain[:-1]
+
+    return half(points) + half(points[::-1])
+
+
+def snap(scene, name, index):
+    """Render one frame, add paper grain and note where the drawing reaches."""
+    path = os.path.abspath(f"{OUT}/{name}/{index:03d}.png")
+    scene.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+    image = bpy.data.images.load(path)
+    width, height = image.size
+    rgba = np.empty(width * height * 4, dtype=np.float32)
+    image.pixels.foreach_get(rgba)
+    rgba = rgba.reshape(height, width, 4)
+    light = rgba[:, :, :3].mean(axis=2)
+    paper = (light > 0.2) & (rgba[:, :, 3] > 0)
+    rgba[:, :, :3] = np.where(paper[:, :, None], np.clip(rgba[:, :, :3] * (1 + GRAIN[:, :, None]), 0, 1), rgba[:, :, :3])
+    image.pixels.foreach_set(rgba.ravel())
+    image.save()
+    bpy.data.images.remove(image)
+
+    opaque = rgba[::-1, :, 3] > 0.15  # image rows start at the bottom
+    rows = np.where(opaque.any(axis=1))[0]
+    for y in rows:
+        xs = np.where(opaque[y])[0]
+        # Widen by a few pixels so that resampling is never cut off.
+        for dx, x in ((-4, xs[0]), (5, xs[-1])):
+            for dy in (-4, 5):
+                hulls.setdefault(name, []).append((int(x + dx), int(y + dy)))
+    hulls[name] = hull(hulls[name])
+    counts[name] = index + 1
+
+
+def wanted(name):
+    return ONLY is None or name in ONLY
+
+
+def frames(name, count):
+    chosen = ONLY and ONLY[name]
+    return [int(i) for i in chosen.split("+")] if chosen else range(count)
+
+
+# ------------------------------------------------------------- the rig ------
+bones = {}  # name: (head, tail, parent, thickness)
+
+
+def bone(name, head, tail, parent, thickness):
+    bones[name] = (Vector(head), Vector(tail), parent, thickness)
+
+
+# Points were read off orthographic renders of the model.
+bone("spine", (0, -0.07, -0.24), (0, -0.44, -0.2), None, 0.17)
+bone("neck1", (0, -0.44, -0.2), (0, -0.50, 0.06), "spine", 0.10)
+bone("neck2", (0, -0.50, 0.06), (0, -0.57, 0.24), "neck1", 0.09)
+bone("head", (0, -0.57, 0.24), (0, -0.86, 0.32), "neck2", 0.15)
+bone("tail1", (0, -0.07, -0.25), (0, 0.22, -0.33), "spine", 0.12)
+bone("tail2", (0, 0.22, -0.33), (0, 0.52, -0.43), "tail1", 0.07)
+bone("tail3", (0, 0.52, -0.43), (0, 0.92, -0.30), "tail2", 0.05)
+for side, s in (("L", 1), ("R", -1)):
+    bone("arm1." + side, (0.17 * s, -0.46, -0.24), (0.19 * s, -0.41, -0.43), "spine", 0.08)
+    bone("arm2." + side, (0.19 * s, -0.41, -0.43), (0.19 * s, -0.47, -0.60), "arm1." + side, 0.06)
+    bone("paw." + side, (0.19 * s, -0.47, -0.60), (0.19 * s, -0.57, -0.66), "arm2." + side, 0.06)
+    bone("leg1." + side, (0.14 * s, -0.07, -0.27), (0.17 * s, 0.05, -0.44), "spine", 0.10)
+    bone("leg2." + side, (0.17 * s, 0.05, -0.44), (0.17 * s, -0.03, -0.59), "leg1." + side, 0.06)
+    bone("foot." + side, (0.17 * s, -0.03, -0.59), (0.17 * s, -0.11, -0.66), "leg2." + side, 0.06)
+    bone("wing1." + side, (0.09 * s, -0.31, -0.08), (0.15 * s, -0.07, 0.16), "spine", 0.04)
+    bone("wing2." + side, (0.15 * s, -0.07, 0.16), (0.22 * s, -0.09, 0.56), "wing1." + side, 0.04)
+    bone("wing3." + side, (0.22 * s, -0.09, 0.56), (0.32 * s, 0.46, -0.16), "wing2." + side, 0.04)
+
+
+def back_line(y):
+    """Height of the back; anything above it, away from the middle, is wing."""
+    points = [(-0.45, 0.02), (-0.32, -0.09), (0.0, -0.09), (0.15, -0.14), (0.35, -0.25), (1.0, -0.22)]
+    if y <= points[0][0]:
+        return 9.0
+    for (y0, z0), (y1, z1) in zip(points, points[1:]):
+        if y <= y1:
+            return z0 + (z1 - z0) * (y - y0) / (y1 - y0)
+    return 9.0
+
+
+def is_wing(p):
+    # The neck and its fin sit near the middle, ahead of the wing's front bone.
+    clear = abs(p.x) > (0.07 if p.y < -0.12 else 0.035)
+    ahead = p.y < (-0.29 if p.z > -0.02 else -0.36)
+    horn = p.y < -0.23 and p.z > 0.38
+    return clear and not ahead and not horn and p.z > back_line(p.y) and p.y < 0.6
+
+
+def distance(point, head, tail):
+    line = tail - head
+    t = max(0.0, min(1.0, (point - head).dot(line) / line.length_squared))
+    return (point - head - line * t).length
+
+
+def skin(scene, body):
+    data = bpy.data.armatures.new("rig")
+    rig = bpy.data.objects.new("rig", data)
+    scene.collection.objects.link(rig)
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode="EDIT")
+    for name, (head, tail, parent, _) in bones.items():
+        edit = data.edit_bones.new(name)
+        edit.head, edit.tail = head, tail
+        if parent:
+            edit.parent = data.edit_bones[parent]
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    weights = []
+    for vertex in body.data.vertices:
+        p = vertex.co
+        side = "L" if p.x > 0 else "R"
+        if is_wing(p):
+            allowed = [f"wing1.{side}", f"wing2.{side}", f"wing3.{side}"]
+        else:
+            allowed = ["spine", "neck1", "neck2", "head", "tail1", "tail2", "tail3"]
+            if p.z < -0.18 and abs(p.x) > 0.05 and p.y < 0.2:
+                limb = ("arm1", "arm2", "paw") if p.y < -0.25 else ("leg1", "leg2", "foot")
+                allowed += [f"{n}.{side}" for n in limb]
+        pull = {}
+        for name in allowed:
+            head, tail, _, thickness = bones[name]
+            pull[name] = (1.0 / max(distance(p, head, tail) - thickness * 0.8, 0.012)) ** 4
+        total = sum(pull.values())
+        weights.append({n: w / total for n, w in pull.items()})
+
+    neighbours = [[] for _ in weights]
+    for edge in body.data.edges:
+        a, b = edge.vertices
+        neighbours[a].append(b)
+        neighbours[b].append(a)
+    for _ in range(9):  # smooth, so joints bend instead of creasing
+        smoothed = []
+        for i, own in enumerate(weights):
+            mixed = {n: w * 0.5 for n, w in own.items()}
+            for j in neighbours[i]:
+                for n, w in weights[j].items():
+                    mixed[n] = mixed.get(n, 0.0) + w * 0.5 / len(neighbours[i])
+            smoothed.append(mixed)
+        weights = smoothed
+
+    groups = {n: body.vertex_groups.new(name=n) for n in bones}
+    for i, own in enumerate(weights):
+        for n, w in own.items():
+            if w > 0.01:
+                groups[n].add([i], w, "REPLACE")
+    body.modifiers.new("rig", "ARMATURE").object = rig
+    body.parent = rig
+    return rig
+
+
+# ------------------------------------------------------------- posing -------
+# A pose is (rotation of every bone in world space, height of the body).
+def rot(axis, degrees):
+    return Matrix.Rotation(math.radians(degrees), 3, axis)
+
+
+def posed(world, lift=0.0, grow=None):
+    """Fill in the bones not listed: they keep the rotation of their parent."""
+    total = {}
+    for name, (_, _, parent, _) in bones.items():
+        total[name] = world.get(name, total.get(parent, Matrix.Identity(3)))
+    return total, lift, grow or {}
+
+
+def blend(a, b, w):
+    mixed = {n: a[0][n].to_quaternion().slerp(b[0][n].to_quaternion(), w).to_matrix() for n in bones}
+    grow = {}
+    for name in {*a[2], *b[2]}:
+        (ao, as_), (bo, bs) = a[2].get(name, (Vector(), 1.0)), b[2].get(name, (Vector(), 1.0))
+        grow[name] = (ao.lerp(bo, w), as_ + (bs - as_) * w)
+    return mixed, a[1] + (b[1] - a[1]) * w, grow
+
+
+def apply(rig, pose, yaw=0.0):
+    total, lift, grow = pose
+    for name, (_, _, parent, _) in bones.items():
+        rest = rig.data.bones[name].matrix_local.to_3x3()
+        inherited = total[parent] if parent else Matrix.Identity(3)
+        pb = rig.pose.bones[name]
+        offset, size = grow.get(name, (Vector(), 1.0))
+        pb.location = rest.inverted() @ inherited.inverted() @ offset
+        pb.scale = (size, size, size)
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = (rest.inverted() @ inherited.inverted() @ total[name] @ rest).to_quaternion()
+    rig.location = (0, 0, lift)
+    rig.rotation_euler = (0, 0, math.radians(yaw))
+
+
+def reach(world, kind, side, move):
+    """Two-bone IK in the side plane; the paw stays level."""
+    upper, lower = f"{kind}1.{side}", f"{kind}2.{side}"
+    hip, knee = bones[upper][0], bones[upper][1]
+    ankle = bones[lower][1]
+    a, b = (knee - hip).yz, (ankle - knee).yz
+    line = (ankle + Vector((0, move[0], move[1])) - hip).yz
+    la, lb = a.length, b.length
+    length = max(abs(la - lb) + 1e-4, min(la + lb - 1e-4, line.length))
+    bend = 1 if (ankle - hip).yz.cross(a) > 0 else -1
+    opening = math.acos(max(-1, min(1, (la * la + length * length - lb * lb) / (2 * la * length))))
+    upper_angle = math.atan2(line.y, line.x) + bend * opening
+    new_knee = Vector((math.cos(upper_angle), math.sin(upper_angle))) * la
+    new_lower = line.normalized() * length - new_knee
+    world[upper] = rot("X", math.degrees(upper_angle - math.atan2(a.y, a.x)))
+    world[lower] = rot("X", math.degrees(math.atan2(new_lower.y, new_lower.x) - math.atan2(b.y, b.x)))
+    world[("paw." if kind == "arm" else "foot.") + side] = Matrix.Identity(3)
+
+
+OFFSETS = (("leg", "L", 0.0), ("arm", "L", 0.25), ("leg", "R", 0.5), ("arm", "R", 0.75))
+STANCE, HALF_STRIDE, LIFT = 0.65, 0.085, 0.07
+
+
+def walk(phase):
+    world = {}
+    bob = 0.008 * math.sin(phase * math.tau * 2)
+    for kind, side, offset in OFFSETS:
+        step = (phase - offset) % 1.0
+        swing = 1.0 - STANCE
+        if step < swing:
+            u = step / swing
+            move = (HALF_STRIDE * (1 - 2 * u * u * (3 - 2 * u)), math.sin(u * math.pi) * LIFT - bob)
+        else:
+            move = (-HALF_STRIDE + 2 * HALF_STRIDE * (step - swing) / STANCE, -bob)
+        reach(world, kind, side, move)
+    nod = math.sin(phase * math.tau * 2 - 0.8) * 2.5
+    world["neck1"], world["neck2"], world["head"] = rot("X", nod), rot("X", nod * 1.3), rot("X", nod * 0.5)
+    for i, name in enumerate(("tail1", "tail2", "tail3")):
+        world[name] = rot("Z", math.sin(phase * math.tau - i * 0.9) * (6 + i * 5))
+    for side, s in (("L", 1), ("R", -1)):
+        for i, (lag, reach_) in enumerate(((0.9, 5.5), (1.4, 9), (1.9, 13))):
+            beat = math.sin(phase * math.tau * 2 - lag)
+            world[f"wing{i + 1}.{side}"] = rot("X", beat * reach_) @ rot("Y", (beat + 1) * reach_ * 0.5 * s)
+    return posed(world, bob)
+
+
+def idle(phase):
+    t = phase * math.tau
+    world = {}
+    bob = 0.007 * math.sin(t * 2)
+    for kind, side, _ in OFFSETS:
+        reach(world, kind, side, (0.0, -bob))
+    look, dip = math.sin(t) * 16, math.sin(t * 2 - 0.6) * 3
+    world["neck1"] = rot("Z", look * 0.25) @ rot("X", dip * 0.5)
+    world["neck2"] = rot("Z", look * 0.6) @ rot("X", dip)
+    world["head"] = rot("Z", look) @ rot("X", dip * 0.6)
+    for i, name in enumerate(("tail1", "tail2", "tail3")):
+        world[name] = rot("Z", math.sin(t * 2 - i * 0.8) * (5 + i * 7))
+    for side, s in (("L", 1), ("R", -1)):
+        world["wing1." + side] = rot("Y", math.sin(t * 2 - 0.5) * 3 * s)
+    return posed(world, bob)
+
+
+def fly(phase):
+    t = phase * math.tau
+    world, grow = {}, {}
+    for side, s in (("L", 1), ("R", -1)):
+        # Front paws tuck up, back legs trail.
+        for name, turn in (("arm1", -18), ("arm2", 55), ("paw", 60), ("leg1", 28), ("leg2", 40), ("foot", 55)):
+            world[f"{name}.{side}"] = rot("X", turn)
+    wave = math.cos(t - 2.0)
+    world["neck1"] = rot("X", 17 + wave * 4)
+    world["neck2"] = rot("X", 21 + wave * 6)
+    world["head"] = rot("X", 4 + wave * 3)
+    for i, name in enumerate(("tail1", "tail2", "tail3")):
+        world[name] = rot("X", 6 + math.cos(t - 1.2 - i * 0.8) * (5 + i * 5))
+    return posed(world, -0.06 * math.cos(t) + 0.06, grow)
+
+
+def lying(rest=0.0):
+    """Down on the floor, paws forward. "rest" lays the head on the paws."""
+    world = {}
+    for kind, side, _ in OFFSETS:
+        reach(world, kind, side, (-0.15 + 0.1 * rest if kind == "arm" else -0.09, 0.17))
+    world["neck1"] = rot("X", 28 + 30 * rest)
+    world["neck2"] = rot("X", 36 + 26 * rest)
+    world["head"] = rot("X", 6 - 8 * rest)
+    for i, name in enumerate(("tail1", "tail2", "tail3")):
+        world[name] = rot("X", (-6, -2, -22)[i])
+    return posed(world, -0.17)
+
+
+# --------------------------------------------------------------- eyelids ----
+def eyelids(scene, body, rig):
+    """Returns a function that opens or closes the eyes."""
+    lid = flat_material("lid", (109, 136, 93))
+    body.data.materials.append(lid)
+    body.data.materials.append(body.data.materials[1])  # the outline of the lid
+    # Iron out the sculpted eye and paint it over; the eye is drawn on afterwards.
+    def near(co, ry, rz):
+        return abs(co.x) > 0.06 and ((co.y + 0.70) / ry) ** 2 + ((co.z - 0.385) / rz) ** 2 < 1
+
+    mesh = bmesh.new()
+    mesh.from_mesh(body.data)
+    sculpted = [v for v in mesh.verts if near(v.co, 0.095, 0.07)]
+    for _ in range(60):
+        bmesh.ops.smooth_vert(mesh, verts=sculpted, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+    mesh.to_mesh(body.data)
+    mesh.free()
+    body.data.update()
+    for face in body.data.polygons:
+        if near(face.center, 0.085, 0.06):
+            face.material_index = 2
+    dark = flat_material("lash", INK)
+    white = flat_material("eyewhite", (226, 224, 192))
+    head = rig.data.bones["head"]
+    follow = (head.matrix_local @ Matrix.Translation((0, head.length, 0))).inverted()
+
+    def on_head(s, dy, dz, out):
+        """The point of the head's side at an offset from the eye, lifted off it a little."""
+        hit, place, _, _ = body.ray_cast((s, -0.70 + dy, 0.385 + dz), (-s, 0, 0))
+        return place + Vector((s * out, 0, 0)) if hit else Vector((s * 0.15, -0.70 + dy, 0.385 + dz))
+
+    def attach(obj):
+        scene.collection.objects.link(obj)
+        obj.parent, obj.parent_type, obj.parent_bone = rig, "BONE", "head"
+        obj.matrix_parent_inverse = follow
+        return obj
+
+    def stroke(points, thickness):
+        curve = bpy.data.curves.new("line", "CURVE")
+        curve.dimensions, curve.bevel_depth, curve.use_fill_caps = "3D", thickness, True
+        spline = curve.splines.new("POLY")
+        spline.points.add(len(points) - 1)
+        for point, place in zip(spline.points, points):
+            point.co = (*place, 1)
+        curve.materials.append(dark)
+        return attach(bpy.data.objects.new("line", curve))
+
+    def finer(line):
+        """Extra points along an outline, so that it hugs the curve of the head."""
+        return [(a[0] + (b[0] - a[0]) * k / 4, a[1] + (b[1] - a[1]) * k / 4)
+                for a, b in zip(line, line[1:]) for k in range(4)] + [line[-1]]
+
+    def patch(s, top, bottom, material, out):
+        """A filled shape between two outlines, laid over the head."""
+        verts, faces, rows = [], [], 9
+        top, bottom = finer(top), finer(bottom)
+        for (dy, high), (_, low) in zip(top, bottom):
+            verts += [on_head(s, dy, low + (high - low) * r / (rows - 1), out) for r in range(rows)]
+        for i in range(len(top) - 1):
+            for r in range(rows - 1):
+                a = i * rows + r
+                faces.append((a, a + rows, a + rows + 1, a + 1))
+        data = bpy.data.meshes.new("patch")
+        data.from_pydata(verts, [], faces)
+        data.materials.append(material)
+        return attach(bpy.data.objects.new("patch", data))
+
+    # The narrow, sly eye of the drawing; -Y is the front of the face.
+    top = [(-0.066, -0.006), (-0.045, 0.004), (-0.02, 0.012), (0.01, 0.020), (0.04, 0.028), (0.064, 0.030)]
+    bottom = [(-0.066, -0.010), (-0.045, -0.022), (-0.02, -0.028), (0.01, -0.028), (0.04, -0.016), (0.064, 0.026)]
+    pupil_top = [(-0.040, 0.004), (-0.027, 0.010), (-0.012, 0.013)]
+    pupil_bottom = [(-0.040, -0.016), (-0.027, -0.025), (-0.012, -0.022)]
+    open_parts, shut_parts = [], []
+    for s in (1, -1):
+        open_parts += [patch(s, top, bottom, white, 0.010), patch(s, pupil_top, pupil_bottom, dark, 0.018),
+                       stroke([on_head(s, y, z + 0.002, 0.016) for y, z in finer(top)], 0.0085),
+                       stroke([on_head(s, y, z, 0.014) for y, z in finer(bottom)], 0.0045)]
+        shut_parts.append(stroke([on_head(s, y, z, 0.012) for y, z in
+                                  finer([(-0.062, 0.0), (-0.025, -0.018), (0.015, -0.016), (0.062, 0.014)])], 0.008))
+        stroke([on_head(s, y, z, 0.014) for y, z in finer([(-0.072, 0.020), (-0.02, 0.038), (0.035, 0.058), (0.078, 0.062)])], 0.009)
+
+    def close(shut):
+        for part in open_parts:
+            part.hide_render = shut
+        for part in shut_parts:
+            part.hide_render = not shut
+
+    close(False)
+    return close
+
+
+# --------------------------------------------------------------- render -----
+scene, body = load(STANDING)
+camera(scene, (1, 0, 0.14))
+rig = skin(scene, body)
+close_eyes = eyelids(scene, body, rig)
+outline(body, 0.017)
+
+
+FLY_YAW = 30.0  # turned a little towards the viewer
+
+
+# ---- Wings for flight: cut off as separate pieces, so they swing without crumpling.
+def cut(name, keep_wing, side=0):
+    """A copy of the body holding only its wing on one side, or everything but the wings."""
+    piece = body.copy()
+    piece.data = body.data.copy()
+    piece.name = name
+    scene.collection.objects.link(piece)
+    mesh = bmesh.new()
+    mesh.from_mesh(piece.data)
+    doomed = []
+    for face in mesh.faces:
+        # The wing takes whole faces; the body gives up any face touching the wing.
+        if keep_wing:
+            # Cut a little above the back, so that no skin travels with the wing.
+            drop = face.calc_center_median().x * side < 0 or not all(
+                is_wing(v.co) and (v.co.y > 0.35 or v.co.z > back_line(v.co.y) + 0.045) for v in face.verts)
+        else:
+            drop = any(is_wing(v.co) for v in face.verts)
+        if drop:
+            doomed.append(face)
+    bmesh.ops.delete(mesh, geom=doomed, context="FACES")
+    # Trim the spikes left along the cut, then even out the edge.
+    for _ in range(4):
+        spikes = [f for f in mesh.faces if sum(e.is_boundary for e in f.edges) >= 2]
+        bmesh.ops.delete(mesh, geom=spikes, context="FACES")
+    rim = {v for e in mesh.edges if e.is_boundary for v in e.verts}
+    for _ in range(25):
+        moved = {}
+        for vert in rim:
+            along = [e.other_vert(vert) for e in vert.link_edges if e.is_boundary]
+            if len(along) == 2:
+                moved[vert] = vert.co * 0.5 + (along[0].co + along[1].co) * 0.25
+        for vert, place in moved.items():
+            vert.co = place
+    if not keep_wing:  # iron out the stumps where the wings grew
+        stumps = [v for v in mesh.verts if 0.03 < abs(v.co.x) and -0.45 < v.co.y < 0.35
+                  and v.co.z > back_line(v.co.y) - 0.035]
+        for _ in range(30):
+            bmesh.ops.smooth_vert(mesh, verts=stumps, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+    # Throw away loose scraps: keep only the largest connected piece.
+    seen, islands = set(), []
+    for start in mesh.verts:
+        if start in seen:
+            continue
+        island, queue = [], [start]
+        seen.add(start)
+        while queue:
+            vert = queue.pop()
+            island.append(vert)
+            for edge in vert.link_edges:
+                other = edge.other_vert(vert)
+                if other not in seen:
+                    seen.add(other)
+                    queue.append(other)
+        islands.append(island)
+    largest = max(islands, key=len)
+    bmesh.ops.delete(mesh, geom=[v for i in islands if i is not largest for v in i], context="VERTS")
+    if not keep_wing:  # close the holes where the wings were
+        filled = bmesh.ops.holes_fill(mesh, edges=[e for e in mesh.edges if e.is_boundary], sides=0)
+        for face in filled["faces"]:
+            face.material_index = 2
+        # Press any spikes left by the cut down to the line of the back.
+        crest = [v for v in mesh.verts if -0.31 < v.co.y < 0.35
+                 and -0.05 < v.co.z - back_line(v.co.y) < 0.11]
+        for _ in range(4):
+            for vert in crest:
+                spare = 0.04 * max(0.0, min(1.0, (-0.28 - vert.co.y) / 0.06))  # the neck fin starts here
+                vert.co.z = min(vert.co.z, back_line(vert.co.y) + spare)
+            for _ in range(8):
+                bmesh.ops.smooth_vert(mesh, verts=crest, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+    mesh.to_mesh(piece.data)
+    mesh.free()
+    piece.hide_render = True
+    return piece
+
+
+def ease(x):
+    x = max(0.0, min(1.0, x))
+    return x * x * (3 - 2 * x)
+
+
+# The model's own wings are cut off and replaced by one drawn wing, used by every
+# animation: a wrist, an upper arm and three fingers. It can stand, beat or fold.
+def build_wing(wrist, tips, bows, solid):
+    """Meshes for a wing laid out flat; "solid" places flat points in space."""
+    def along(i, t):
+        return wrist * (1 - t) ** 2 + bows[i] * 2 * t * (1 - t) + tips[i] * t ** 2
+
+    def made(name, vertices, faces, materials):
+        mesh = bpy.data.meshes.new(name)
+        mesh.from_pydata(vertices, [], faces)
+        for material in materials:
+            mesh.materials.append(material)
+        return mesh
+
+    def tube(points, radii, materials, sides=8):
+        vertices, faces = [], []
+        for i, (centre, radius) in enumerate(zip(points, radii)):
+            ahead = points[min(i + 1, len(points) - 1)] - points[max(i - 1, 0)]
+            one = ahead.orthogonal().normalized() if i == 0 else (one - ahead * one.dot(ahead) / ahead.length_squared).normalized()
+            two = ahead.cross(one).normalized()
+            vertices += [centre + (one * math.cos(k * math.tau / sides) + two * math.sin(k * math.tau / sides)) * radius
+                         for k in range(sides)]
+        for i in range(len(points) - 1):
+            for k in range(sides):
+                a, b = i * sides + k, i * sides + (k + 1) % sides
+                faces.append((a, b, b + sides, a + sides))
+        faces.append(tuple(range(sides - 1, -1, -1)))
+        faces.append(tuple(range((len(points) - 1) * sides, len(points) * sides)))
+        return made("rib", vertices, faces, materials)
+
+    pieces = []
+    long, wide = 28, 10
+    for panel in range(3):
+        lift = -0.004 * panel
+        grid = []
+        for j in range(wide + 1):
+            across = j / wide
+            reach = 1 - 0.17 * math.sin(math.pi * across)  # the scalloped edge
+            grid += [solid(along(panel, i / long * reach).lerp(along(panel + 1, i / long * reach), across), lift)
+                     for i in range(long + 1)]
+        faces = [(j * (long + 1) + i, j * (long + 1) + i + 1, (j + 1) * (long + 1) + i + 1, (j + 1) * (long + 1) + i)
+                 for j in range(wide) for i in range(long)]
+        pieces.append((made("membrane", grid, faces, [MEMBRANE[panel % 2]]), False))
+        edge = [grid[j * (long + 1) + long] for j in range(wide + 1)]
+        pieces.append((tube(edge, [0.011] * len(edge), [INK_FLAT]), False))
+    for i, thick in enumerate((0.03, 0.022, 0.02, 0.042)):
+        line = [solid(along(i, n / long), 0.008) for n in range(long + 1)]
+        radii = [thick * (1 - 0.86 * (n / long) ** 1.5) if i < 3 else thick * (1 + 0.3 * n / long) for n in range(long + 1)]
+        if i == 3:  # round off the shoulder end
+            radii = [r * math.sqrt(max(0.03, 1 - max(0.0, (n / long - 0.84) / 0.16) ** 2)) for n, r in enumerate(radii)]
+        pieces.append((tube(line, radii, [RIB, RIB_INK]), True))
+    # A rounded knuckle where the fingers meet.
+    knuckle = [solid(along(0, 0.0) + Vector((d, 0.0)), 0.008) for d in (-0.036, -0.026, 0.0, 0.026, 0.036)]
+    pieces.append((tube(knuckle, [0.008, 0.028, 0.038, 0.028, 0.008], [RIB, RIB_INK]), True))
+    return pieces
+
+
+def shoulder(side):
+    return Vector((0.09 * side, -0.31, -0.135))
+
+
+def folding_wing(side, amount, under=None, back=0.0, lift_by=0.0):
+    """Side view of the wing, from standing (0) to folded on the back (1).
+    "under" is the body it comes to rest on."""
+    drop = lift_by - 0.055
+
+    def point(y, z):
+        return Vector((y, z))
+
+    spread = {"wrist": point(-0.129, 0.693 + drop), "arm": point(-0.34, -0.02 + drop),
+              "tips": [point(0.49, -0.2 + drop), point(0.2, -0.1 + drop), point(-0.05, -0.05 + drop)],
+              "bows": [point(0.53, 0.43 + drop), point(0.2, 0.34 + drop), point(-0.04, 0.33 + drop)]}
+    folded = {"wrist": point(-0.2, back + 0.13), "arm": point(-0.33, back - 0.03),
+              "tips": [point(0.4, back - 0.05), point(0.28, back - 0.11), point(0.08, back - 0.11)],
+              "bows": [point(0.16, back + 0.17), point(0.08, back + 0.06), point(-0.08, back + 0.04)]}
+    wrist = spread["wrist"].lerp(folded["wrist"], amount)
+
+    def swung(a, b):
+        """Turns a point about the wrist, rather than sliding it straight across."""
+        u, v = a - spread["wrist"], b - folded["wrist"]
+        turn = (math.atan2(v.y, v.x) - math.atan2(u.y, u.x) + math.pi) % math.tau - math.pi
+        angle = math.atan2(u.y, u.x) + turn * amount
+        length = u.length + (v.length - u.length) * amount
+        return wrist + length * Vector((math.cos(angle), math.sin(angle)))
+
+    tips = [swung(a, b) for a, b in zip(spread["tips"], folded["tips"])]
+    bows = [swung(a, b) for a, b in zip(spread["bows"], folded["bows"])]
+    tips.append(swung(spread["arm"], folded["arm"]))
+    bows.append(swung(point(-0.06, 0.2 + drop), point(-0.21, back + 0.04)))
+
+    def skin(x, y):
+        hits = [under.ray_cast(Vector((x * side, y + d, 3.0)), Vector((0, 0, -1)))[0] for d in (-0.035, 0.0, 0.035)]
+        # A smooth curve down the side carries the wing where the body falls away.
+        side_curve = back - 0.2 + 0.2 * math.sqrt(max(0.0, 1 - (x / 0.24) ** 2))
+        heights = [max(hit.z, side_curve) if hit else side_curve for hit in hits]
+        return sum(heights) / len(heights)
+
+    def solid(flat, lift):
+        # Standing wings splay out and back, so that they show from the front as well.
+        open_x = 0.1 + 0.16 * max(0.0, flat.y - drop + 0.08) / 0.77 + 0.46 * max(0.0, flat.x + 0.31) / 0.8
+        if under is None:
+            return Vector(((open_x + lift) * side, flat.x, flat.y))
+        # Folded, the further down from the spine, the further out to the side.
+        shut_x = min(0.21, max(0.03, 0.03 + (back + 0.12 - flat.y) * 0.85))
+        resting = max(flat.y, skin(shut_x, flat.x) + 0.03 + max(0.0, flat.y - back) * 0.8)
+        resting = min(resting, skin(shut_x, flat.x) + 0.03 + max(0.0, flat.y - back) * 0.8)
+        x = open_x + (shut_x - open_x) * amount + lift
+        return Vector((x * side, flat.x, flat.y + (resting - flat.y) * amount + lift * 0.7))
+
+    return build_wing(wrist, tips, bows, solid)
+
+
+DOWNSTROKE = 0.4  # share of each wingbeat spent on the way down
+TOP, BOTTOM = 62, -44  # how high and low the wings swing, in degrees
+
+
+def stroke(phase):
+    """Height of the wing in degrees, and how far it is folded for the way up."""
+    t = phase % 1.0
+    if t < DOWNSTROKE:
+        return TOP + (BOTTOM - TOP) * ease(t / DOWNSTROKE), 0.0
+    rising = (t - DOWNSTROKE) / (1 - DOWNSTROKE)
+    return BOTTOM + (TOP - BOTTOM) * ease(rising), math.sin(rising * math.pi)
+
+
+def flight_wing(side, phase, reach=1.0, flare=0.0):
+    """The wing opened out to the side, part way through a beat."""
+    def point(chord, span):
+        return Vector((chord, span))
+
+    wrist = point(-0.08, 0.4)
+    tips = [point(0.1, 0.98), point(0.44, 0.74), point(0.5, 0.42), point(0.02, 0.0)]
+    bows = [point(-0.16, 0.82), point(0.14, 0.62), point(0.24, 0.36), point(-0.1, 0.18)]
+    fold = stroke(phase)[1]
+
+    def solid(flat, lift):
+        chord, span = flat.x, flat.y * reach
+        # The tip lags behind, so the wing flexes and is never edge-on all at once.
+        degrees = stroke(phase - 0.11 * min(1.0, span))[0]
+        height = math.radians(degrees)
+        outer = min(1.0, span / 0.4)
+        chord += 0.24 * fold * span
+        span *= 1 - 0.3 * fold * outer
+        # Leading edge up at the top of the beat, and down for the power stroke.
+        # "flare" raises it further, showing the membrane to the front in a turn.
+        pitch = math.radians(-16 + 34 * (degrees - BOTTOM) / (TOP - BOTTOM) + flare)
+        return shoulder(side) + Vector((side * (0.02 + span * math.cos(height)), chord * math.cos(pitch),
+                                        span * math.sin(height) - chord * math.sin(pitch) + lift))
+
+    return build_wing(wrist, tips, bows, solid)
+
+
+MEMBRANE = [flat_material("membrane", (104, 99, 52)), flat_material("membrane shade", (88, 85, 46))]
+RIB = flat_material("rib", (95, 127, 78))
+INK_FLAT = flat_material("wing ink", INK)
+INK_FLAT.use_backface_culling = False
+RIB_INK = flat_material("rib ink", INK)
+RIB_INK.use_backface_culling = True
+
+shown_wings = []
+
+
+def clear_wings():
+    while shown_wings:
+        obj = shown_wings.pop()
+        mesh = obj.data
+        bpy.data.objects.remove(obj)
+        bpy.data.meshes.remove(mesh)
+
+
+def show_wings(make):
+    """Puts a pair of wings on the dragon; "make" builds one from its side (1 or -1)."""
+    clear_wings()
+    for side in (1, -1):
+        for mesh, outlined in make(side):
+            obj = bpy.data.objects.new("wing", mesh)
+            scene.collection.objects.link(obj)
+            obj.parent = rig
+            if outlined:
+                outline(obj, 0.016)
+            shown_wings.append(obj)
+
+
+def standing(rock=0.0):
+    """Wings held up on the back, rocked by a few degrees."""
+    def make(side):
+        pieces = folding_wing(side, 0.0)
+        pivot, turn = shoulder(side), rot("X", rock)
+        for mesh, _ in pieces:
+            for vertex in mesh.vertices:
+                vertex.co = pivot + turn @ (vertex.co - pivot)
+        return pieces
+    return make
+
+
+def beating(phase, reach=1.0, flare=0.0):
+    return lambda side: flight_wing(side, phase, reach, flare)
+
+
+def opening(amount):
+    """Between standing wings and the top of a wingbeat, for take-off."""
+    def make(side):
+        pieces = folding_wing(side, 0.0)
+        for (mesh, _), (open_mesh, _) in zip(pieces, flight_wing(side, 0.0)):
+            for vertex, other in zip(mesh.vertices, open_mesh.vertices):
+                vertex.co = vertex.co.lerp(other.co, ease(amount))
+            bpy.data.meshes.remove(open_mesh)
+        return pieces
+    return make
+
+
+trunk = cut("trunk", keep_wing=False)
+
+
+def animation(name, count, pose_at, wing_at, yaw_at=lambda i: 0.0, shut=lambda i: False, tilt_at=None):
+    if not wanted(name):
+        return
+    body.hide_render = True
+    trunk.hide_render = False
+    for i in frames(name, count):
+        apply(rig, pose_at(i), yaw_at(i))
+        if tilt_at:
+            roll, rise = tilt_at(i)
+            rig.rotation_euler.y = math.radians(roll)
+            rig.location.z += rise
+        show_wings(wing_at(i))
+        close_eyes(shut(i))
+        snap(scene, name, i)
+    clear_wings()
+    body.hide_render = False
+    trunk.hide_render = True
+
+
+stand = idle(0.0)
+
+
+def rocking(phase, amount=1.0):
+    return standing(1.8 * amount * math.sin(phase * math.tau * 2 - 1.0))
+
+
+animation("walk", 24, lambda i: walk(i / 24), lambda i: rocking(i / 24))
+animation("idle", 48, lambda i: idle(i / 48), lambda i: standing(1.5 * math.sin(i / 48 * math.tau)),
+          shut=lambda i: i in (30, 31))
+animation("circle", 36, lambda i: walk((i % 18) / 18), lambda i: rocking((i % 18) / 18), yaw_at=lambda i: i * 10)
+animation("fly", 24, lambda i: fly(i / 24), lambda i: beating(i / 24), yaw_at=lambda i: FLY_YAW)
+
+
+# ---- Joins. Each starts and ends on a pose that another animation has: standing,
+# ---- the walk at phase 0 or 0.5, or the wingbeat at its top (0) or bottom (0.4).
+def joining(name, count, start, gain):
+    """Half a walk cycle that grows out of standing still, or dies down to it."""
+    def amount(i):
+        t = (i + 1) / (count + 1) if gain else i / count
+        return start + 0.5 * t, ease(t if gain else 1 - t)
+
+    animation(name, count, lambda i: blend(stand, walk(amount(i)[0] % 1.0), amount(i)[1]),
+              lambda i: rocking(*amount(i)))
+
+
+joining("setoff", 12, 0.5, True)
+joining("halt", 12, 0.0, False)
+joining("halthalf", 12, 0.5, False)
+
+
+def legs(move, body_up, neck):
+    """Standing with the body lower or higher over planted feet."""
+    world = dict(stand[0])
+    for kind, side, _ in OFFSETS:
+        reach(world, kind, side, (move, -body_up))
+    for name, share in (("neck1", 0.5), ("neck2", 0.7), ("head", -0.6)):
+        world[name] = rot("X", neck * share)
+    return posed(world, body_up)
+
+
+CROUCH, STRETCH = legs(-0.02, -0.10, 22), legs(0.03, 0.035, -6)
+
+
+def through(keys, t):
+    """Eases from pose to pose; "keys" is a list of (time, pose)."""
+    for (t0, a), (t1, b) in zip(keys, keys[1:]):
+        if t <= t1:
+            return blend(a, b, ease((t - t0) / (t1 - t0)))
+    return keys[-1][1]
+
+
+def leap(i, count=18):
+    return (i + 1) / (count + 1)
+
+
+# Crouch with the wings going up, then spring off the ground on the downstroke.
+animation("takeoff", 18,
+          lambda i: through([(0, stand), (0.42, CROUCH), (0.62, STRETCH), (1, fly(0.4))], leap(i)),
+          lambda i: opening(leap(i) / 0.45) if leap(i) < 0.45 else beating(0.4 * (leap(i) - 0.45) / 0.55),
+          yaw_at=lambda i: FLY_YAW * ease((leap(i) - 0.3) / 0.7))
+# Reach for the ground, sink into the landing and stand up as the wings fold.
+animation("land", 18,
+          lambda i: through([(0, fly(0.0)), (0.4, STRETCH), (0.62, CROUCH), (1, stand)], leap(i)),
+          lambda i: opening(1 - (leap(i) - 0.25) / 0.7),
+          yaw_at=lambda i: FLY_YAW * (1 - ease(leap(i) / 0.85)))
+
+
+# Turning is a real movement: the head leads, the tail follows, the feet step
+# (or the wings beat) and the body banks into the curve.
+def swung(pose, head, tail):
+    """A pose with the neck and head turned one way and the tail the other."""
+    total = dict(pose[0])
+    for name, share in (("neck1", 0.35), ("neck2", 0.7), ("head", 1.0)):
+        total[name] = rot("Z", head * share) @ total[name]
+    for name, share in (("tail1", 0.3), ("tail2", 0.7), ("tail3", 1.0)):
+        total[name] = rot("Z", -tail * share) @ total[name]
+    return total, pose[1], pose[2]
+
+
+def turning(name, count, sense, airborne):
+    """Frames from facing left to facing right. "sense" is -1 for frames played in
+    reverse, which have their steps and wingbeats reversed to come out forwards."""
+    def step(i):
+        t = (i + 1) / (count + 1)
+        return t, math.sin(math.pi * t) * sense
+
+    def pose_at(i):
+        t, bend = step(i)
+        pose = fly((2 * t * sense) % 1.0) if airborne else walk((2 * t * sense) % 1.0)
+        return swung(pose, 34 * bend, 42 * bend)
+
+    def wing_at(i):
+        t, bend = step(i)
+        return beating((2 * t * sense) % 1.0, 1.0 - 0.12 * abs(bend), 48 * abs(bend)) if airborne else rocking(2 * t * sense)
+
+    def yaw_at(i):
+        t = step(i)[0]
+        start, finish = (FLY_YAW, 180 - FLY_YAW) if airborne else (0, 180)
+        return start + (finish - start) * (0.4 * t + 0.6 * ease(t))  # gently in and out
+
+    def tilt_at(i):
+        bend = step(i)[1]
+        # In the air, rise into the bank, keeping the wingtip clear.
+        return (24 if airborne else 5) * bend, 0.13 * abs(bend) if airborne else 0.0
+
+    animation(name, count, pose_at, wing_at, yaw_at, tilt_at=tilt_at)
+
+
+turning("turn", 28, 1, False)
+turning("turnback", 28, -1, False)
+turning("flyturn", 28, 1, True)
+turning("flyturnback", 28, -1, True)
+
+# ---- Curling up to sleep: the posed dragon is bent round into a ring. ----------
+CURVE = 3.5  # radians of bend per unit of length when fully curled
+MIDDLE = -0.22  # the point along the body that the bend is measured from
+LEVEL, TILTED = 0.14, 0.75  # the camera looks down more as the coil forms
+
+
+HEAD_FROM = -0.52  # ahead of this the dragon is head, which stays rigid
+HEAD_TURN = 62
+TAIL_FROM = 0.45
+
+
+def bent(co, curl, head_drop=0.0, horn=0.0):
+    """Bends nose and tail round towards the viewer, in the floor plane.
+    "horn" is how far a point belongs to the head although it lies over the neck."""
+    k = CURVE * curl
+    if k < 1e-4:
+        return co.copy()
+    radius, along = 1 / k, co.y - MIDDLE
+
+    def at(x, s, stiff=False):
+        if s > TAIL_FROM and not stiff:  # the tail curls in tighter than the body
+            turned, tight = k * TAIL_FROM, 1 / (k * (1 + 0.3 * curl))
+            angle = turned + (s - TAIL_FROM) / tight
+            middle = Vector((radius + (tight - radius) * math.cos(turned),
+                             MIDDLE - (tight - radius) * math.sin(turned)))
+            return Vector((middle.x - (tight - x) * math.cos(angle), middle.y + (tight - x) * math.sin(angle), co.z))
+        straight = HEAD_FROM if stiff else max(s, HEAD_FROM)
+        angle, beyond = k * straight, s - straight
+        return Vector((radius - (radius - x) * math.cos(angle) + beyond * math.sin(angle),
+                       MIDDLE + (radius - x) * math.sin(angle) + beyond * math.cos(angle), co.z))
+
+    place = at(co.x, along)
+    if horn:
+        place = place.lerp(at(co.x, along, True), horn)
+    # The head carries on round the curl, to lie in front with its face in view.
+    turned = max(horn, ease((-0.36 - along) / 0.24))
+    if turned:
+        pivot = at(0, HEAD_FROM)
+        place = pivot + rot("Z", HEAD_TURN * curl * turned) @ (place - pivot)
+        place.z = co.z - head_drop * turned
+    return place
+
+
+def screen_height(co, tilt):
+    """How high on the picture a point appears."""
+    length = math.hypot(1, tilt)
+    return -co.x * tilt / length + (co.z - (FLOOR - BELOW + HEIGHT / 2)) / length
+
+
+HORNS = [ease((v.co.z - 0.24) / 0.1) if v.co.y < -0.15 else 0.0 for v in trunk.data.vertices]
+
+
+def curled(progress, breath=0.0):
+    """Poses the dragon part way to sleep and returns temporary curled-up copies."""
+    down, curl, rest = ease(progress / 0.45), ease((progress - 0.18) / 0.72), ease((progress - 0.55) / 0.4)
+    apply(rig, blend(stand, lying(rest), down))
+    close_eyes(progress > 0.72)
+    body.hide_render = True
+    parts = [trunk]
+    for piece in parts:
+        piece.hide_render = False
+        piece.modifiers["outline"].show_viewport = False
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    pieces = []
+    for obj in list(scene.objects):
+        if obj.type not in ("MESH", "CURVE") or obj.hide_render:
+            continue
+        shown = obj.evaluated_get(depsgraph)
+        mesh = bpy.data.meshes.new_from_object(shown, depsgraph=depsgraph)
+        mesh.transform(shown.matrix_world)
+        pieces.append((obj, mesh))
+
+    # Fold the wings onto the straight body first, then bend everything together.
+    trunk_mesh = next(mesh for obj, mesh in pieces if obj == trunk)
+    points = [v.co.copy() for v in trunk_mesh.vertices]
+    back = float(np.percentile([v.z for v in points if -0.18 < v.y < 0.3 and abs(v.x) < 0.06], 90))
+    under = BVHTree.FromPolygons(points, [list(f.vertices) for f in trunk_mesh.polygons])
+    for side in (1, -1):
+        amount = ease(progress / 0.6)
+        for mesh, outlined in folding_wing(side, amount, under if amount > 0.001 else None, back, rig.location.z):
+            pieces.append(("rib" if outlined else "wing", mesh))
+    # Lower the head until the chin rests just off the floor, on a paw.
+    chin = min(v.z for v in points if v.y < -0.62)
+    ground = min(v.z for v in points)
+    head_drop = (chin - ground - 0.05) * rest
+    ribs = []  # how much each point rises and falls with the breath
+    for obj, mesh in pieces:
+        ribs.append([ease((0.42 - abs(v.co.y + 0.08)) / 0.25) for v in mesh.vertices])
+        for vertex in mesh.vertices:
+            horn = HORNS[vertex.index] if obj == trunk else 0.0
+            vertex.co = bent(vertex.co, curl, head_drop, horn)
+
+    # Turn the face a little to the side, centre the coil and stand it on the floor.
+    whole = next(mesh for obj, mesh in pieces if obj == trunk)
+    centre = sum((v.co for v in whole.vertices), Vector()) / len(whole.vertices)
+    turn = rot("Z", -14 * curl)
+    move = Vector((-centre.x, 0.02 - centre.y, 0)) * curl
+    tilt = LEVEL + (TILTED - LEVEL) * curl
+
+    def place(co):
+        return turn @ (co - Vector((centre.x, centre.y, 0))) + Vector((centre.x, centre.y, 0)) + move
+
+    lowest = min(screen_height(place(v.co), tilt) for v in whole.vertices)
+    lift = (floor_line - lowest) * math.hypot(1, tilt) * ease(progress / 0.2)
+    temporary = []
+    for obj, mesh in pieces:
+        for vertex in mesh.vertices:
+            vertex.co = place(vertex.co) + Vector((0, 0, lift))
+    for (obj, mesh), moved in zip(pieces, ribs):
+        for vertex, much in zip(mesh.vertices, moved):
+            vertex.co.z += (vertex.co.z - FLOOR) * 0.04 * breath * much
+        copy = bpy.data.objects.new("curled", mesh)
+        scene.collection.objects.link(copy)
+        if obj in parts:
+            outline(copy, 0.017)
+        elif obj == "rib":
+            outline(copy, 0.016)
+        temporary.append(copy)
+    return tilt, temporary
+
+
+def curl_frames(name, count, progress_at, breath_at=lambda i: 0.0):
+    if not wanted(name):
+        return
+    for i in frames(name, count):
+        tilt, temporary = curled(progress_at(i), breath_at(i))
+        originals = [o for o in scene.objects if o.type in ("MESH", "CURVE") and o not in temporary and not o.hide_render]
+        for obj in originals:
+            obj.hide_render = True
+        bpy.data.objects.remove(scene.camera)
+        camera(scene, (1, 0, tilt))
+        snap(scene, name, i)
+        for obj in temporary:
+            mesh = obj.data
+            bpy.data.objects.remove(obj)
+            bpy.data.meshes.remove(mesh)
+        for obj in originals:
+            obj.hide_render = False
+        body.hide_render = False
+        trunk.hide_render = True
+    bpy.data.objects.remove(scene.camera)
+    camera(scene, (1, 0, LEVEL))
+
+
+apply(rig, stand)
+bpy.context.view_layer.update()
+floor_line = min(screen_height(body.matrix_world @ v.co, LEVEL)
+                 for v in body.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.vertices)
+curl_frames("settle", 60, lambda i: (i + 1) / 60)
+curl_frames("coiled", 24, lambda i: 1.0, lambda i: math.sin(i / 24 * math.tau))
+
+path = f"{OUT}/frames.json"
+data = json.load(open(path)) if os.path.exists(path) else {}
+for name, points in hulls.items():
+    data[name] = {"count": counts[name], "hull": points}
+with open(path, "w") as file:
+    json.dump(data, file)
+print("DONE", {n: c for n, c in counts.items()})

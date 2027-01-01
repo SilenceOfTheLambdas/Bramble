@@ -5,7 +5,7 @@ Inspired by Desktop Goose, with its own character and art.
 
 ## Status
 
-Early prototype: a see-through, always-on-top dragon that strolls along the bottom of the screen.
+Early prototype: a see-through, always-on-top dragon that walks, waits, naps and flies on its own.
 
 ## Run it
 
@@ -15,14 +15,27 @@ Needs [Godot 4.8](https://godotengine.org/). From this folder:
 & C:\Projects\Godot_v4.8-stable_win64.exe --path .
 ```
 
-- **Left-click** the dragon to make it hop.
+- **Left-click** the dragon to make it hop, or to wake it up.
 - **Right-click** the dragon to send it away (quit).
+
+To start with a particular activity (`idle`, `walk`, `sleep` or `fly`), add `-- --state fly`. `sleep` plays the whole bedtime routine: a short wander, a circle on the spot, then curling up.
+
+## Animations
+
+Bramble is a 3D model (made with Meshy from the 2D drawing), rendered ahead of time
+into the pictures in `art/frames`. To change the look or a movement, edit
+`tools/bake.py` and render again with [Blender 5.3](https://www.blender.org/). The
+`.glb` model is not in Git; it is in the local `meshy_output` folder.
+
+```powershell
+blender --background --factory-startup --python tools/bake.py -- bramble.glb art/frames
+```
 
 ## Plan
 
 - [x] Window test: transparent, always on top, click-through
-- [ ] Dragon design approved
-- [ ] Movement: idle, walk, fly, sleep
+- [x] Dragon design approved
+- [x] Movement: walk, idle, fly, sleep
 - [ ] Mischief: fire, then the hoard
 - [ ] Controls: chaos slider (default "mildly annoying"), sounds, "go away" hotkey
 - [ ] Cursor theft (lowest priority)
