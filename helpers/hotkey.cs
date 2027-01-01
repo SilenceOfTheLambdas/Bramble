@@ -197,6 +197,8 @@ static class Hotkey
                 case "videos": videosWanted = parts[1] == "on"; break;
                 case "music": musicWanted = parts[1] == "on"; break;
                 case "notice": noticing = parts[1] == "on"; break;
+                case "games": gameList = word.Trim().Substring(6); break;
+                case "mark": Mark(parts[1] == "game"); break;
                 case "unfollow":
                     lock (Followed) follow = IntPtr.Zero;
                     break;
@@ -307,20 +309,65 @@ static class Hotkey
             }, null, 0, 500);
     }
 
-    // Where games are usually installed. The path is looked at here and goes no further.
-    static bool IsGame(uint process)
+    // Programs the user has marked, one a line: "+path" is a game and "-path" is not.
+    static string gameList, lastPath;
+
+    static void Mark(bool game)
+    {
+        string file = gameList, path = lastPath;
+        if (file == null || path == null)
+            return;
+        try
+        {
+            var lines = new List<string>();
+            if (System.IO.File.Exists(file))
+                foreach (string line in System.IO.File.ReadAllLines(file))
+                    if (line.Length > 1 && !line.Substring(1).Equals(path, StringComparison.OrdinalIgnoreCase))
+                        lines.Add(line);
+            lines.Add((game ? "+" : "-") + path);
+            System.IO.File.WriteAllLines(file, lines.ToArray());
+            Say("marked");
+        }
+        catch (System.IO.IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    static bool? Marked(string path)
+    {
+        string file = gameList;
+        try
+        {
+            if (file != null && System.IO.File.Exists(file))
+                foreach (string line in System.IO.File.ReadAllLines(file))
+                    if (line.Length > 1 && line.Substring(1).Equals(path, StringComparison.OrdinalIgnoreCase))
+                        return line[0] == '+';
+        }
+        catch (System.IO.IOException) { }
+        return null;
+    }
+
+    // Marked games, and where games are usually installed. The path goes no further.
+    static bool IsGame(uint process, bool exclusive)
     {
         const uint QueryLimited = 0x1000;
         IntPtr handle = OpenProcess(QueryLimited, false, process);
         if (handle == IntPtr.Zero)
-            return false;
+            return exclusive;
         var path = new StringBuilder(1024);
         int size = path.Capacity;
         bool known = QueryFullProcessImageName(handle, 0, path, ref size);
         CloseHandle(handle);
         if (!known)
-            return false;
+            return exclusive;
         string where = path.ToString().ToLowerInvariant();
+        // Opening the tray menu puts the taskbar in use, which nobody means to mark.
+        if (!where.EndsWith("\\explorer.exe"))
+            lastPath = path.ToString();
+        bool? marked = Marked(path.ToString());
+        if (marked != null)
+            return marked.Value;
+        if (exclusive)
+            return true;
         if (where.Contains("\\epic games\\launcher\\") || where.Contains("\\riot client\\"))
             return false;
         foreach (string folder in new[] { "\\steamapps\\common\\", "\\epic games\\", "\\riot games\\", "\\xboxgames\\", "\\gog galaxy\\games\\" })
@@ -329,16 +376,32 @@ static class Hotkey
         return false;
     }
 
+    static bool IsRunning(uint id)
+    {
+        try { return !Process.GetProcessById((int)id).HasExited; }
+        catch (ArgumentException) { return false; }
+        catch (InvalidOperationException) { return false; }
+        catch (System.ComponentModel.Win32Exception) { return true; }  // not ours to look at
+    }
+
     // Once a second while asked: "activity <seconds idle> <a number for the program in use>
     // <1 if a game> <1 if it fills its screen> <x> <y of its middle>". No names or titles.
     static void Notice()
     {
         string seen = "0 0 0 0 0";
+        uint playing = 0;
+        int since = 0;
         while (true)
         {
             Thread.Sleep(noticing ? 1000 : 200);
             if (!noticing)
                 continue;
+            if (playing != 0 && !IsRunning(playing))
+            {
+                if (Environment.TickCount - since < 180000)
+                    Say("gamequit");  // closed within three minutes of first being seen
+                playing = 0;
+            }
             var last = new LastInput();
             last.Size = (uint)Marshal.SizeOf(last);
             uint idle = GetLastInputInfo(ref last) ? ((uint)Environment.TickCount - last.Time) / 1000 : 0;
@@ -354,7 +417,12 @@ static class Hotkey
                 bool desktop = kind.ToString() == "Progman" || kind.ToString() == "WorkerW";
                 int state;  // 3: a full-screen game
                 bool exclusive = SHQueryUserNotificationState(out state) == 0 && state == 3;
-                bool game = !desktop && (exclusive || IsGame(process));
+                bool game = !desktop && IsGame(process, exclusive);
+                if (game && process != playing)
+                {
+                    playing = process;
+                    since = Environment.TickCount;
+                }
                 bool fills = !desktop && (exclusive || FillsScreen(window, box));
                 seen = process + " " + (game ? 1 : 0) + " " + (fills ? 1 : 0) + " " + (box.Left + box.Right) / 2 + " " + (box.Top + box.Bottom) / 2;
             }

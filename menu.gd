@@ -5,6 +5,8 @@ signal changed
 signal quit_chosen
 signal away_chosen
 signal startup_chosen(on: bool)
+## The program in use before the menu is, or is not, a game.
+signal game_marked(game: bool)
 
 const CHAOS := ["Calm", "Mildly annoying", "Full menace"]
 const INK := Color("2b2321")
@@ -23,6 +25,8 @@ var videos := true
 var dance := true
 ## Whether Bramble may remark on what you are doing.
 var chatter := false
+## A folder of Git projects he may watch, or "".
+var projects := ""
 
 var _chaos_name := Label.new()
 var _size_name := Label.new()
@@ -33,6 +37,8 @@ var _videos_switch := CheckButton.new()
 var _dance_switch := CheckButton.new()
 var _chatter_switch := CheckButton.new()
 var _startup_switch := CheckButton.new()
+var _projects_button := Button.new()
+var _game_buttons := HBoxContainer.new()
 var _away := Button.new()
 var _quit := Button.new()
 var _hotkey_hint := Label.new()
@@ -66,6 +72,19 @@ func _ready() -> void:
 	_chatter_switch.button_pressed = chatter
 	_chatter_switch.visible = OS.get_name() == "Windows"
 	rows.add_child(_chatter_switch)
+	rows.add_child(_projects_button)
+	var marks := Label.new()
+	marks.text = "Last program:"
+	marks.add_theme_font_size_override("font_size", 12)
+	_game_buttons.add_child(marks)
+	for game: bool in [true, false]:
+		var button := Button.new()
+		button.text = "A game" if game else "Not one"
+		button.pressed.connect(func() -> void:
+			game_marked.emit(game)
+			hide())
+		_game_buttons.add_child(button)
+	rows.add_child(_game_buttons)
 	_startup_switch.text = "Start with Windows"
 	_startup_switch.visible = false
 	rows.add_child(_startup_switch)
@@ -97,11 +116,26 @@ func _ready() -> void:
 		chatter = on
 		_apply())
 	_startup_switch.toggled.connect(startup_chosen.emit)
+	_projects_button.pressed.connect(_choose_projects)
 	_away.pressed.connect(away_chosen.emit)
 	_quit.pressed.connect(quit_chosen.emit)
 	popup_hide.connect(func() -> void:
 		_closed_at = Time.get_ticks_msec()
 		_watcher.watch(false))
+
+
+## One folder, either a project or a folder of them. Pressing again forgets it.
+func _choose_projects() -> void:
+	hide()
+	if projects:
+		projects = ""
+		_apply()
+		return
+	DisplayServer.file_dialog_show("Choose a project, or a folder of projects", "", "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_DIR, PackedStringArray(),
+		func(ok: bool, paths: PackedStringArray, _filter: int) -> void:
+			if ok and paths:
+				projects = paths[0]
+				_apply())
 
 
 func watch_with(watcher: Node) -> void:
@@ -157,6 +191,7 @@ func _apply() -> void:
 	saved.set_value("bramble", "videos", videos)
 	saved.set_value("bramble", "dance", dance)
 	saved.set_value("bramble", "chatter", chatter)
+	saved.set_value("bramble", "projects", projects)
 	saved.save(file)
 	changed.emit()
 
@@ -171,9 +206,13 @@ func _read() -> void:
 	videos = bool(saved.get_value("bramble", "videos", videos))
 	dance = bool(saved.get_value("bramble", "dance", dance))
 	chatter = bool(saved.get_value("bramble", "chatter", chatter))
+	projects = str(saved.get_value("bramble", "projects", projects))
 
 
 func _show_names() -> void:
+	_projects_button.visible = chatter
+	_projects_button.text = "Stop watching my projects" if projects else "Watch my projects..."
+	_game_buttons.visible = chatter and OS.get_name() == "Windows"
 	_chaos_name.text = CHAOS[chaos]
 	_size_name.text = "%d%%" % roundi(size_factor * 100.0)
 

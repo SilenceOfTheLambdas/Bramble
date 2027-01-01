@@ -54,6 +54,9 @@ small arrow beside the clock. Before deleting the program, switch off "Start wit
 | **Stroke** him: move the pointer back and forth over him | leans into your hand; keep going and he rolls over |
 | **Leave the pointer** lying near him | now and then he stalks it and pounces; move it while he wiggles and he misses |
 | Turn on **Comment on what I do** | a speech bubble now and then: games, long sessions, late nights, coming back, music |
+| **Watch my projects...** | remarks on commits, merges and reverts in the Git projects in a folder you choose |
+| **Last program: A game / Not one** | tells him what he got wrong about the program you were just using |
+| Run `tell.cmd pass`, `fail` or `done` | lets a script or build tool tell him; `bramble-terminal.ps1` does it for failed and long PowerShell commands |
 | **Drag** him | dangles by the tail, then flies down when you let go |
 | **Throw** him | hits the edge of the screen |
 | **Click his treasure** | comes to defend it |

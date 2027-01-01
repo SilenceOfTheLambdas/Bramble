@@ -327,6 +327,7 @@ var _last_pounce_time := 0.0
 ## What he says about what you are doing, and the bubble it appears in.
 var _chatter := preload("res://chatter.gd").new()
 var _bubble := preload("res://bubble.gd").new()
+var _events := preload("res://events.gd").new()
 var _words := ""
 var _time := 0.0
 var _hop := 0.0
@@ -397,6 +398,15 @@ func _ready() -> void:
 	_hotkey.tell("music on" if _menu.dance else "music off")
 	add_child(_chatter)
 	add_child(_bubble)
+	add_child(_events)
+	_events.happened.connect(_chatter.notice)
+	_events.watch(_menu.chatter, _menu.projects)
+	_hotkey.game_quit.connect(func() -> void:
+		if _menu.chatter:
+			_chatter.notice("quit"))
+	_hotkey.tell("games " + ProjectSettings.globalize_path("user://games.txt"))
+	_menu.game_marked.connect(func(game: bool) -> void:
+		_hotkey.tell("mark game" if game else "mark other"))
 	# It is a new window to Windows each time it appears.
 	_bubble.appeared.connect(func() -> void:
 		if DisplayServer.get_name() == "Windows":
@@ -521,6 +531,7 @@ func _on_menu_changed() -> void:
 	if not _menu.dance:
 		_on_music_gone()
 	_hotkey.tell("notice on" if _menu.chatter else "notice off")
+	_events.watch(_menu.chatter, _menu.projects)
 	if not _menu.chatter:
 		_chatter.reset()
 		if _state == "talk":

@@ -15,7 +15,11 @@ const LATE_UNTIL := 5  # o'clock
 const GAPS := [1800.0, 600.0, 300.0]
 ## A remark not made within this many seconds is forgotten.
 const FRESH := 60.0
-const AGAIN := {"game": 60.0, "back": 60.0, "break": 60.0, "late": 14400.0, "hop": 1800.0, "music": 1800.0}
+## Things you have just done or been waiting for are worth a sooner remark.
+const EVENTS := ["commit", "merge", "revert", "fail", "pass", "done", "quit"]
+const EVENT_GAPS := [360.0, 120.0, 60.0]
+const AGAIN := {"game": 60.0, "back": 60.0, "break": 60.0, "late": 14400.0, "hop": 1800.0, "music": 1800.0,
+	"commit": 600.0, "merge": 60.0, "revert": 60.0, "fail": 120.0, "pass": 300.0, "done": 60.0, "quit": 60.0}
 
 const LINES := {
 	"game": [
@@ -75,6 +79,52 @@ const LINES := {
 		"All that clicking. Very dramatic.",
 		"Lost something? It wasn't me.",
 		"Busy busy. Or very much not.",
+	],
+	"commit": [
+		"Committed. No take-backs. Well, some.",
+		"Another one for the hoard.",
+		"Saved it! I was worried for a second.",
+		"Bold commit. I like your confidence.",
+		"I hope the message says what you did.",
+		"Shiny new commit. Can I keep it?",
+	],
+	"merge": [
+		"Merged. Everyone hold your breath.",
+		"Two branches become one. Very magical.",
+		"No conflicts? Suspicious.",
+		"I helped. Emotionally.",
+	],
+	"revert": [
+		"Undo! Undo! We saw nothing.",
+		"Going back in time, are we?",
+		"That one didn't happen. Got it.",
+		"I liked it. Briefly.",
+	],
+	"fail": [
+		"Red text! Wasn't me.",
+		"That didn't go to plan.",
+		"It worked on your machine. Oh. This is it.",
+		"Want me to breathe fire on it?",
+		"Have you tried staring at it?",
+		"Failed. Still proud of you. Mostly.",
+	],
+	"pass": [
+		"It passed! Quick, don't touch it.",
+		"Green! I barely believe it.",
+		"Look at you, writing things that work.",
+		"Victory. Treasure, please.",
+	],
+	"done": [
+		"Your thing's finished. I watched it for you.",
+		"Ding! Done.",
+		"All finished. You can stop pretending to wait.",
+		"That took ages. I nearly napped.",
+	],
+	"quit": [
+		"Done already? That was quick.",
+		"Rage quit? I saw nothing.",
+		"Short game. Short temper?",
+		"The game started it. I believe you.",
 	],
 	"music": [
 		"Oh, I like this one.",
@@ -172,7 +222,8 @@ func notice(moment: String) -> void:
 
 
 func is_due(chaos: int) -> bool:
-	return pending != "" and _now - _spoke_at >= GAPS[chaos]
+	var gaps: Array = EVENT_GAPS if pending in EVENTS else GAPS
+	return pending != "" and _now - _spoke_at >= gaps[chaos]
 
 
 ## The words for the waiting remark. Each is used once before any comes round again.
