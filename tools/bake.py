@@ -1318,6 +1318,133 @@ animation("slip", SLIP,
           shut=lambda i: leap(i, SLIP) < 0.1 or i in (23, 24),
           jaw_at=lambda i: along([(0, 0), (0.84, 0), (1, 20)], leap(i, SLIP)))
 
+# ---- Watching a video, with the back to the viewer. Facing left is a yaw of 0, and
+# ---- facing straight away from the viewer is -90.
+AWAY = -50
+SIT = 40  # degrees nose-up when sitting
+SEAT, SEATED_AT = (0, 0.02, -0.52), (0, 0.02, -0.70)
+VIEW, PEEK, PLONK, REACT = 30, 30, 30, 30
+WINGS = 0.58  # half folded: standing wings are edge-on from behind
+
+
+def seated():
+    world = {}
+    for kind, side, _ in OFFSETS:
+        limbs(world, kind, side, *((26, 30, 50) if kind == "arm" else (-34, -44, 10)), 8 if kind == "leg" else 0)
+    world["neck1"], world["neck2"], world["head"] = rot("X", 26), rot("X", 32), rot("X", 40)
+    for i, name in enumerate(("tail1", "tail2", "tail3")):
+        world[name] = rot("X", (44, 48, 54)[i])
+    return posed(world)
+
+
+def level(pitch, turn=0.0, nod=0.0, roll=0.0):
+    """A direction in the room, for a dragon whose whole body is pitched up."""
+    return rot("X", pitch) @ rot("Z", turn) @ rot("Y", roll) @ rot("X", nod)
+
+
+def sit(look=0.0, nod=0.0, roll=0.0, tail=0.0, pitch=SIT, arms=None, out=14):
+    world = dict(seated()[0])
+    world["neck1"] = level(pitch, look * 0.15, nod * 0.3, roll * 0.3)
+    world["neck2"] = level(pitch, look * 0.55, nod * 0.6, roll * 0.6)
+    world["head"] = level(pitch, look, nod, roll)
+    for i, name in enumerate(("tail1", "tail2", "tail3")):
+        world[name] = level(pitch, math.sin(tail - i * 0.9) * (8 + i * 12), (18, 14, -4)[i])
+    if arms is not None:
+        for side, angle in zip("LR", arms):
+            limbs(world, "arm", side, angle, angle * 1.1, angle * 0.9, out)
+    return posed(world)
+
+
+def on_seat(pitch=SIT, up=0.0):
+    return pitch, SEAT, Vector(SEATED_AT) + Vector((0, 0, up))
+
+
+GLANCE = 100  # how far the head turns to look back over the shoulder
+
+
+def viewing(t, look=0.0):
+    return sit(look + 7 * math.sin(t * math.tau), -4 * math.sin(t * math.tau * 2), 0, t * math.tau)
+
+
+def half_folded(t):
+    return opening(WINGS + 0.03 * math.sin(t * math.tau))
+
+
+def turned_away(i):
+    return AWAY
+
+
+# Everything from here on starts and ends on the first picture of "view".
+animation("view", VIEW, lambda i: viewing(i / VIEW), lambda i: half_folded(i / VIEW),
+          yaw_at=turned_away, hold_at=lambda i: on_seat(), shut=lambda i: i == 18)
+# A look over the shoulder at the viewer.
+animation("peek", PEEK, lambda i: viewing(leap(i, PEEK), GLANCE * along([(0, 0), (0.28, 1), (0.72, 1), (1, 0)], leap(i, PEEK))),
+          lambda i: half_folded(leap(i, PEEK)), yaw_at=turned_away, hold_at=lambda i: on_seat(), shut=lambda i: i in (17, 18))
+
+
+STOOD = (0, SEAT, SEAT)
+
+
+def seat_from(w, up=0.0):
+    pitch, point, place = mixed_hold(STOOD, on_seat(), w)
+    return pitch, point, Vector(SEAT).lerp(Vector(SEATED_AT), w) + Vector((0, 0, up))
+
+
+def hop():
+    total, _, grow = fly(0.0)
+    return dict(total), 0.0, grow
+
+
+def plonking(i):
+    """Springs up, spins round in the air and lands on its rump."""
+    return through([(0, stand), (0.16, CROUCH), (0.3, hop()), (0.5, sit(0, -8, 0, 0, SIT, (-70, -70))), (0.62, sit(0, 24)), (0.76, sit(0, 4)), (1, viewing(0.0))], leap(i, PLONK))
+
+
+animation("plonk", PLONK, plonking, lambda i: opening(along([(0, 0), (0.3, 0.9), (0.5, 0.8), (1, WINGS)], leap(i, PLONK))),
+          yaw_at=lambda i: along([(0, 0), (0.16, 0), (0.5, 360 + AWAY), (1, 360 + AWAY)], leap(i, PLONK)),
+          hold_at=lambda i: seat_from(along([(0, 0), (0.2, 0), (0.48, 1), (1, 1)], leap(i, PLONK)),
+                                      along([(0, 0), (0.16, -0.08), (0.33, 0.3), (0.5, 0), (0.57, 0.07), (0.64, 0), (1, 0)], leap(i, PLONK))))
+
+
+def laughing(i):
+    """Throws its head back laughing, shoulders shaking, and looks round to see if you laughed too."""
+    t = leap(i, REACT)
+    laugh = along([(0, 0), (0.12, 1), (0.5, 1), (0.62, 0.3), (0.9, 0.3), (1, 0)], t)
+    shake = math.sin(t * math.tau * 9) * laugh
+    look = GLANCE * along([(0, 0), (0.5, 0), (0.62, 1), (0.86, 1), (1, 0)], t)
+    back = along([(0, 0), (0.12, -26), (0.5, -26), (0.62, 0), (1, 0)], t)
+    return sit(look, back + 9 * shake, 0, t * math.tau * 2, SIT, None)
+
+
+def frightened(i):
+    """Leaps in fright, hides low behind its wings and peeps out again."""
+    t = leap(i, REACT)
+    scared = sit(0, -24, 0, 0.6, SIT, (-60, -60))
+    hiding = sit(0, 62, 0, 0.6, SIT)
+    peep = sit(0, 20, 20, 0.6, SIT)
+    return through([(0, viewing(0.0)), (0.08, scared), (0.24, scared), (0.36, hiding), (0.62, hiding), (0.74, peep), (0.86, peep), (1, viewing(0.0))], t)
+
+
+def cheering(i):
+    """Up on its haunches with both arms and wings in the air, cheering."""
+    t = leap(i, REACT)
+    wave = math.sin(t * math.tau * 5) * 14
+    up = sit(0, -16, 0, t * math.tau * 2, 58, (-84 + wave, -84 - wave), 48)
+    return through([(0, viewing(0.0)), (0.2, up), (0.78, up), (1, viewing(0.0))], t)
+
+
+def bounce(t, start, end, times, height):
+    return height * abs(math.sin((t - start) / (end - start) * math.pi * times)) if start < t < end else 0.0
+
+
+animation("laugh", REACT, laughing, lambda i: opening(WINGS + 0.13 * along([(0, 0), (0.12, 1), (0.5, 1), (0.64, 0), (1, 0)], leap(i, REACT)) * math.sin(leap(i, REACT) * math.tau * 9)),
+          yaw_at=turned_away, shut=lambda i: 0.1 < leap(i, REACT) < 0.58, jaw_at=lambda i: along([(0, 0), (0.12, 18), (0.86, 14), (1, 0)], leap(i, REACT)),
+          hold_at=lambda i: on_seat(SIT, bounce(leap(i, REACT), 0.12, 0.5, 7, 0.02)))
+animation("fright", REACT, frightened, lambda i: opening(along([(0, WINGS), (0.1, 1), (0.26, 0.9), (0.4, 0.45), (0.7, 0.45), (1, WINGS)], leap(i, REACT))),
+          yaw_at=turned_away, hold_at=lambda i: on_seat(SIT, along([(0, 0), (0.14, 0.24), (0.28, 0), (1, 0)], leap(i, REACT))))
+animation("cheer", REACT, cheering, lambda i: opening(along([(0, WINGS), (0.2, 0.95), (0.78, 0.95), (1, WINGS)], leap(i, REACT))),
+          yaw_at=turned_away, hold_at=lambda i: on_seat(SIT + 18 * along([(0, 0), (0.2, 1), (0.78, 1), (1, 0)], leap(i, REACT)), bounce(leap(i, REACT), 0.2, 0.78, 3, 0.1)))
+
 # ---- Curling up to sleep: the posed dragon is bent round into a ring. ----------
 CURVE = 3.5  # radians of bend per unit of length when fully curled
 MIDDLE = -0.22  # the point along the body that the bend is measured from

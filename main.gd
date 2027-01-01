@@ -66,6 +66,12 @@ const PERCH_BUTTONS := 180
 const PERCH_LOWEST := 110.0
 ## Moving the window faster than this, in pixels a second, shakes Bramble off.
 const YANK := 1500.0
+## Watching a video: how likely a reaction is each time round, for each level of chaos,
+## how likely a look over the shoulder is, and how long before watching again, in seconds.
+const REACTIONS := ["laugh", "fright", "cheer"]
+const REACTION_CHANCE := [0.12, 0.2, 0.3]
+const PEEK_CHANCE := 0.35
+const VIDEO_REST := 45.0
 ## How close counts as being there.
 const NEAR := 16.0
 ## The corner that the hoard is in: 1 is right, -1 is left.
@@ -83,6 +89,7 @@ const MOVES := {
 	"circle": 2.6, "settle": 3.2, "fire": 2.2,
 	"pickup": 0.22, "letgo": 0.3, "splat": 0.9, "dazed": 3.2,
 	"settledown": 3.6, "slip": 2.3,
+	"plonk": 2.0, "peek": 2.8, "laugh": 3.2, "fright": 3.0, "cheer": 2.6,
 }
 
 ## How many seconds each activity lasts (shortest, longest).
@@ -100,6 +107,8 @@ const DURATIONS := {
 	"steal": Vector2(0, 0),
 	"visit": Vector2(0, 0),
 	"perch": Vector2(25, 50),
+	"watch": Vector2(0, 0),
+	"view": Vector2(120, 300),
 }
 
 ## What Bramble likes to do after walking or idling, for each level of chaos.
@@ -192,6 +201,14 @@ var _on_perch := false
 var _ride: Array = []
 ## Started with "--state perch": go as soon as there is somewhere to rest.
 var _seeks_perch := false
+## The video playing now: where its window is, and whether it is full screen.
+var _video := {}
+var _video_rest := 0.0
+## A video has just started, so go and see.
+var _is_curious := false
+## Gone away because of a full-screen video, or called back in spite of it.
+var _makes_way := false
+var _stays_anyway := false
 var _stars := preload("res://stars.gd").new()
 var _time := 0.0
 var _hop := 0.0
@@ -248,6 +265,9 @@ func _ready() -> void:
 	_hotkey.window_moved.connect(_on_window_moved)
 	_hotkey.window_covered.connect(_on_window_covered)
 	_hotkey.window_gone.connect(_on_window_gone)
+	_hotkey.video_seen.connect(_on_video_seen)
+	_hotkey.video_gone.connect(_on_video_gone)
+	_hotkey.tell("videos on" if _menu.videos else "videos off")
 	_hotkey.perches_known.connect(func() -> void:
 		if _seeks_perch and _state == "idle" and _find_perches():
 			_seeks_perch = false
@@ -347,6 +367,7 @@ func _on_menu_changed() -> void:
 		_resize()
 	if _state == "steal":
 		_start("fly")
+	_hotkey.tell("videos on" if _menu.videos else "videos off")
 
 
 func _lowest(animation: String) -> float:
@@ -364,7 +385,9 @@ func _process(delta: float) -> void:
 	_time += delta
 	_hop = maxf(_hop - delta, 0.0)
 	_steal_rest = maxf(_steal_rest - delta, 0.0)
+	_video_rest = maxf(_video_rest - delta, 0.0)
 	_notice_drag()
+	_mind_video()
 	var clip := _clip
 	var before := _progress
 	_play(delta)
@@ -448,6 +471,8 @@ func _play(delta: float) -> void:
 			pace = -1.3  # getting up again
 		elif _clip == "settledown" and _state != "perch":
 			pace = -2.0
+		elif _clip == "plonk" and _state != "view":
+			pace = -1.3
 		elif _clip == "circle" and _state not in ["circle", "sleep"]:
 			pace = 2.0  # woken while circling: hurry round
 		if _rushing():
@@ -463,7 +488,9 @@ func _play(delta: float) -> void:
 		pace = _pace
 	elif _clip == "fly" and _rushing():
 		pace = RUSH_FLAPS
-	_progress += delta * pace / {"idle": IDLE_CYCLE, "walk": WALK_CYCLE, "fly": 1.0 / FLAPS_PER_SECOND, "coiled": BREATH_CYCLE, "dangle": 4.2, "held": 0.9, "tumble": 0.5}[_clip]
+	elif _clip == "view" and _state != "view":
+		pace = 3.0  # get to where the pictures match
+	_progress += delta * pace / {"idle": IDLE_CYCLE, "walk": WALK_CYCLE, "fly": 1.0 / FLAPS_PER_SECOND, "coiled": BREATH_CYCLE, "dangle": 4.2, "view": 5.0, "held": 0.9, "tumble": 0.5}[_clip]
 	var wrapped := _progress >= 1.0
 	_progress = fposmod(_progress, 1.0)
 	match _clip:
@@ -473,6 +500,16 @@ func _play(delta: float) -> void:
 		"coiled":
 			if _state != "sleep":  # the breathing is slight enough to wake at any point
 				_begin("settle", 1.0)
+		"view":
+			if _state != "view":
+				if wrapped or _rushing():
+					_begin("plonk", 1.0)
+			elif wrapped:
+				var roll: float = randf() - REACTION_CHANCE[_menu.chaos]
+				if roll < 0.0:
+					_begin(REACTIONS.pick_random())
+				elif roll < PEEK_CHANCE:
+					_begin("peek")
 		"dangle":
 			if _state != "perch":
 				_begin("settledown", 1.0)
@@ -516,6 +553,8 @@ func _leave_standing() -> void:
 			_begin("takeoff")
 		"sleep":
 			_begin("settle")
+		"view":
+			_begin("plonk")
 		"fire", "blast":
 			_begin("fire")
 		"fetch", "leave", "steal", "visit", "perch":
@@ -597,6 +636,13 @@ func _finish(at_end: bool) -> void:
 				_leave_standing()
 		"slip":
 			_fall_off()
+		"plonk":
+			if at_end:
+				_begin("view")
+			else:
+				_leave_standing()
+		"peek", "laugh", "fright", "cheer":
+			_begin("view")
 		"pickup":
 			_begin("held")
 		"letgo":
@@ -784,6 +830,8 @@ func _is_out_of_sight() -> bool:
 func _on_hotkey() -> void:
 	if _state in ["held", "thrown"]:
 		return
+	_stays_anyway = _makes_way
+	_makes_way = false
 	match _state:
 		"away":
 			_menu.hide()
@@ -862,9 +910,11 @@ func _neighbour(side: int) -> int:
 	return -1
 
 
-## Which side to leave by for the screen with the treasure, or 0 if there is no way.
-func _way_home() -> int:
-	var there := DisplayServer.screen_get_usable_rect(_home).get_center().x
+## Which side to leave by for the screen with the treasure, or with the video when that is
+## the errand, or 0 if there is no way.
+func _way_there() -> int:
+	var goal := _video_screen() if _after == "watch" else _home
+	var there := DisplayServer.screen_get_usable_rect(goal).get_center().x
 	var side := signi(there - DisplayServer.screen_get_usable_rect(_screen).get_center().x)
 	return side if side and _neighbour(side) >= 0 else 0
 
@@ -897,6 +947,81 @@ func _screen_at(point: Vector2) -> int:
 		if Rect2(DisplayServer.screen_get_position(screen), DisplayServer.screen_get_size(screen)).has_point(point):
 			return screen
 	return -1
+
+
+# ---- Watching videos.
+
+func _on_video_seen(at: Rect2i, full_screen: bool) -> void:
+	var is_new := _video.is_empty()
+	_video = {"at": at, "full": full_screen}
+	if full_screen:
+		return  # see _mind_video
+	_come_back_from_full_screen()
+	if is_new:
+		_is_curious = true
+		if _state in ["walk", "idle"]:
+			_state_left = minf(_state_left, randf_range(1.0, 3.0))
+
+
+func _on_video_gone() -> void:
+	_video = {}
+	_is_curious = false
+	_come_back_from_full_screen()
+	_stop_watching()
+
+
+func _stop_watching() -> void:
+	if _state == "view" or (_state == "go" and _then == "view"):
+		_start("idle")
+	elif _state == "visit" and _after == "watch":
+		_start("fly")
+
+
+func _come_back_from_full_screen() -> void:
+	_stays_anyway = false
+	if _makes_way:
+		_makes_way = false
+		if _state in ["away", "leave"]:
+			_on_hotkey()
+
+
+## Keeps out of the way of a full-screen video, and facing one that is moved about.
+func _mind_video() -> void:
+	if not _video:
+		return
+	if _video.full:
+		_stop_watching()
+		if not _stays_anyway and _state not in ["away", "leave", "held", "thrown"] and _video_screen() in [_screen, _home]:
+			_on_hotkey()
+			_makes_way = true
+	elif _clip == "view" and _state == "view":
+		var ahead: float = (_video.at.get_center().x - _x - _size.x / 2.0) * _direction
+		if _video_screen() != _screen or ahead < -60.0:
+			_start("watch")
+
+
+func _video_screen() -> int:
+	return maxi(_screen_at(_video.at.get_center()), 0) if _video else _home
+
+
+func _can_watch() -> bool:
+	if not _video or _video.full or _video_rest > 0.0:
+		return false
+	var side := signi(_video.at.get_center().x - DisplayServer.screen_get_usable_rect(_screen).get_center().x)
+	return _video_screen() == _screen or (side != 0 and _neighbour(side) == _video_screen())
+
+
+## Sits to one side of the middle of the video, whichever is nearer, and faces it.
+func _go_and_watch() -> void:
+	var area := DisplayServer.screen_get_usable_rect(_screen)
+	var middle: float = _video.at.get_center().x
+	var aside := clampf(_video.at.size.x * 0.22, 80.0, 320.0)
+	var side := 1 if _x + _size.x / 2.0 > middle else -1
+	var seat := middle + side * aside
+	if seat + _size.x / 2.0 > area.end.x or seat - _size.x / 2.0 < area.position.x:
+		side = -side
+		seat = middle + side * aside
+	_go(seat - _size.x / 2.0, -side, "view")
 
 
 # ---- Resting on top of a window.
@@ -1266,6 +1391,9 @@ func _go(x: float, facing: int, then: String) -> void:
 func _next_state() -> String:
 	if _loot:
 		return "deliver"
+	if _state in ["walk", "idle", "fly"] and _can_watch() and (_is_curious or randf() < 0.5):
+		_is_curious = false
+		return "watch"
 	match _state:
 		"walk", "idle":
 			return _pick_next(HABITS[_menu.chaos][_state])
@@ -1287,7 +1415,7 @@ func _pick_next(weights: Dictionary) -> String:
 			continue
 		if activity == "fetch" and (_hoard.is_full() or not _free_edges()):
 			continue
-		if activity == "visit" and _neighbour(-1) < 0 and _neighbour(1) < 0:
+		if activity == "visit" and ((_neighbour(-1) < 0 and _neighbour(1) < 0) or _video.get("full", false)):
 			continue
 		if activity == "steal" and not _can_steal():
 			continue
@@ -1312,11 +1440,18 @@ func _has_room_for_fire() -> bool:
 
 
 func _start(state: String) -> void:
-	if state in ["nest", "guard", "deliver", "fetch"] and _screen != _home:
+	if state == "watch" and (not _video or _video.full):
+		state = "idle"
+	if (state in ["nest", "guard", "deliver", "fetch"] and _screen != _home) or (state == "watch" and _video_screen() != _screen):
 		_after = state
-		state = "visit" if _way_home() else "idle"
+		state = "visit" if _way_there() else "idle"
 	elif state != "visit":
 		_after = ""
+	if _state == "view" and state != "view":
+		_video_rest = VIDEO_REST
+	if state == "watch":
+		_go_and_watch()
+		return
 	if state == "deliver":
 		_go(_beside_hoard(0.0), HOARD_SIDE, "drop")
 		return
@@ -1348,7 +1483,7 @@ func _start(state: String) -> void:
 		_away_left = AWAY_SECONDS
 	if state == "visit":
 		var sides: Array = [-1, 1].filter(func(side: int) -> bool: return _neighbour(side) >= 0)
-		_exit = _way_home() if _after else (sides.pick_random() if sides else 0)
+		_exit = _way_there() if _after else (sides.pick_random() if sides else 0)
 	# A turn asked for earlier, such as by pottering, is no longer wanted.
 	_wants_turn = state in ["walk", "fly"] and randf() < 0.3
 	if state in ["fly", "fetch", "go", "visit"]:
@@ -1503,7 +1638,7 @@ func _click() -> void:
 	if _state == "thrown":
 		return
 	_voice.play("chirp")
-	if _state in ["potter", "circle", "sleep", "perch"]:
+	if _state in ["potter", "circle", "sleep", "perch", "view"]:
 		_start("idle")
 	elif _clip in ["idle", "walk"]:
 		_hop = 0.4

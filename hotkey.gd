@@ -17,6 +17,9 @@ signal perches_known
 signal window_moved(window: String, left: int, right: int, top: int)
 signal window_covered(window: String)
 signal window_gone(window: String)
+## A window is playing a video here, or the video stopped.
+signal video_seen(at: Rect2i, full_screen: bool)
+signal video_gone
 
 ## Stretches of the top edges of windows that can be seen, as of the last look_for_perches().
 var perches: Array[Dictionary] = []
@@ -98,6 +101,8 @@ func _process(_delta: float) -> void:
 			perches = _found
 			_found = []
 			perches_known.emit()
+		elif word == "no-video":
+			video_gone.emit()
 		elif " " in word:
 			_hear_of_window(word.split(" "))
 		elif word:
@@ -115,6 +120,9 @@ func _hear_of_window(parts: PackedStringArray) -> void:
 			window_covered.emit(parts[1])
 		"gone":
 			window_gone.emit(parts[1])
+		"video":
+			var corner := Vector2i(parts[2].to_int(), parts[3].to_int())
+			video_seen.emit(Rect2i(corner, Vector2i(parts[4].to_int(), parts[5].to_int()) - corner), parts[6] == "1")
 
 
 func _exit_tree() -> void:

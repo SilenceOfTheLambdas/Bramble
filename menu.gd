@@ -17,12 +17,15 @@ var chaos := 1
 ## Bramble's size, where 1 is normal.
 var size_factor := 1.0
 var sound := true
+## Whether Bramble may look for videos to watch.
+var videos := true
 
 var _chaos_name := Label.new()
 var _size_name := Label.new()
 var _chaos_slider := HSlider.new()
 var _size_slider := HSlider.new()
 var _sound_switch := CheckButton.new()
+var _videos_switch := CheckButton.new()
 var _startup_switch := CheckButton.new()
 var _away := Button.new()
 var _quit := Button.new()
@@ -45,6 +48,10 @@ func _ready() -> void:
 	_sound_switch.text = "Sound"
 	_sound_switch.button_pressed = sound
 	rows.add_child(_sound_switch)
+	_videos_switch.text = "Watch videos with me"
+	_videos_switch.button_pressed = videos
+	_videos_switch.visible = OS.get_name() == "Windows"
+	rows.add_child(_videos_switch)
 	_startup_switch.text = "Start with Windows"
 	_startup_switch.visible = false
 	rows.add_child(_startup_switch)
@@ -65,6 +72,9 @@ func _ready() -> void:
 		_apply())
 	_sound_switch.toggled.connect(func(on: bool) -> void:
 		sound = on
+		_apply())
+	_videos_switch.toggled.connect(func(on: bool) -> void:
+		videos = on
 		_apply())
 	_startup_switch.toggled.connect(startup_chosen.emit)
 	_away.pressed.connect(away_chosen.emit)
@@ -124,6 +134,7 @@ func _apply() -> void:
 	saved.set_value("bramble", "chaos", chaos)
 	saved.set_value("bramble", "size", size_factor)
 	saved.set_value("bramble", "sound", sound)
+	saved.set_value("bramble", "videos", videos)
 	saved.save(file)
 	changed.emit()
 
@@ -135,6 +146,7 @@ func _read() -> void:
 	chaos = clampi(int(saved.get_value("bramble", "chaos", chaos)), 0, 2)
 	size_factor = clampf(float(saved.get_value("bramble", "size", size_factor)), 0.75, 1.25)
 	sound = bool(saved.get_value("bramble", "sound", sound))
+	videos = bool(saved.get_value("bramble", "videos", videos))
 
 
 func _show_names() -> void:

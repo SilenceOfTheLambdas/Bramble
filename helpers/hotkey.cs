@@ -21,6 +21,12 @@
 // between those distances from its left side, and "gone <window>" when it is closed,
 // minimised or maximised, until told "unfollow".
 //
+// Told "videos on", it looks about once a second for a window playing YouTube or Twitch: an
+// app that Windows says is playing something, with that name in its title. Titles are only
+// compared, and never kept or passed on. It prints "video <window> <left> <top> <right>
+// <bottom> <1 if full screen>" when there is one or it moves, and "no-video" when it stops,
+// until told "videos off".
+//
 // Build: helpers\build.ps1
 using System;
 using System.Collections.Generic;
@@ -29,6 +35,8 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using Microsoft.Win32;
+using Windows.Foundation;
+using Windows.Media.Control;
 
 static class Hotkey
 {
@@ -58,7 +66,7 @@ static class Hotkey
     static extern int SHQueryUserNotificationState(out int state);
 
     static readonly object Voice = new object();
-    static volatile bool watching, asked;
+    static volatile bool watching, asked, videosWanted;
     static string program;
     static Mutex single;
 
@@ -159,6 +167,7 @@ static class Hotkey
                         followTo = int.Parse(parts[3]);
                     }
                     break;
+                case "videos": videosWanted = parts[1] == "on"; break;
                 case "unfollow":
                     lock (Followed) follow = IntPtr.Zero;
                     break;
@@ -395,6 +404,150 @@ static class Hotkey
         }
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct Monitor
+    {
+        public int Size;
+        public Box All, Work;
+        public int Flags;
+    }
+
+    [DllImport("user32.dll")]
+    static extern IntPtr MonitorFromWindow(IntPtr window, int otherwise);
+
+    [DllImport("user32.dll")]
+    static extern bool GetMonitorInfo(IntPtr monitor, ref Monitor info);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
+
+    static bool FillsScreen(IntPtr window, Box at)
+    {
+        var info = new Monitor();
+        info.Size = Marshal.SizeOf(info);
+        if (!GetMonitorInfo(MonitorFromWindow(window, 2), ref info))
+            return false;
+        int x = GetSystemMetrics(76), y = GetSystemMetrics(77);
+        return at.Left <= info.All.Left - x && at.Top <= info.All.Top - y && at.Right >= info.All.Right - x && at.Bottom >= info.All.Bottom - y;
+    }
+
+    static GlobalSystemMediaTransportControlsSessionManager media;
+
+    // The names of the apps that are playing something, as Windows knows them.
+    static List<string> Players()
+    {
+        var players = new List<string>();
+        if (media == null)
+        {
+            IAsyncOperation<GlobalSystemMediaTransportControlsSessionManager> asking = GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+            while (asking.Status == AsyncStatus.Started)
+                Thread.Sleep(5);
+            media = asking.GetResults();
+        }
+        foreach (GlobalSystemMediaTransportControlsSession session in media.GetSessions())
+            if (session.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
+                players.Add(session.SourceAppUserModelId.ToLowerInvariant());
+        return players;
+    }
+
+    static bool IsPlayer(List<string> players, IntPtr window)
+    {
+        uint id;
+        GetWindowThreadProcessId(window, out id);
+        string app;
+        try { app = Process.GetProcessById((int)id).ProcessName.ToLowerInvariant(); }
+        catch (ArgumentException) { return false; }
+        foreach (string player in players)  // Firefox goes by a number
+            if (player.Contains(app) || (app == "firefox" && (player.Contains("308046b0af4a39cb") || player.Contains("mozilla"))))
+                return true;
+        return false;
+    }
+
+    static bool IsVideoSite(IntPtr window)
+    {
+        var text = new StringBuilder(512);
+        GetWindowText(window, text, text.Capacity);
+        string title = text.ToString();
+        return (title.Contains("- YouTube") && !title.Contains("- YouTube Music")) || title.Contains("- Twitch");
+    }
+
+    // The window with a video playing whose middle can be seen: the same one as last time
+    // if it still is, or else the frontmost.
+    static IntPtr FindVideo(IntPtr last, out Box at)
+    {
+        at = new Box();
+        IntPtr found = IntPtr.Zero;
+        List<string> players = Players();
+        if (players.Count == 0)
+            return IntPtr.Zero;
+        List<Seen> seen = Windows();
+        for (int i = 0; i < seen.Count; i++)
+        {
+            if (found != IntPtr.Zero && seen[i].Window != last)
+                continue;
+            Box here = seen[i].At;
+            int x = (here.Left + here.Right) / 2, y = (here.Top + here.Bottom) / 2;
+            bool hidden = false;
+            for (int j = 0; j < i && !hidden; j++)
+                hidden = seen[j].At.Left <= x && seen[j].At.Right > x && seen[j].At.Top <= y && seen[j].At.Bottom > y;
+            if (!hidden && IsVideoSite(seen[i].Window) && IsPlayer(players, seen[i].Window))
+            {
+                found = seen[i].Window;
+                at = here;
+            }
+        }
+        return found;
+    }
+
+    static void LookForVideos()
+    {
+        string said = null;
+        IntPtr theatre = IntPtr.Zero;  // stays one while it is full screen, even when paused
+        IntPtr last = IntPtr.Zero;
+        int missing = 0;
+        for (; ; Thread.Sleep(said == null ? 1000 : 500))
+        {
+            if (!videosWanted)
+            {
+                if (said != null)
+                    Say("no-video");
+                said = null;
+                theatre = IntPtr.Zero;
+                continue;
+            }
+            Box at;
+            IntPtr window = theatre;
+            if (theatre == IntPtr.Zero || !IsWindow(theatre) || !IsOnScreen(theatre) || !Frame(theatre, out at) || !FillsScreen(theatre, at))
+            {
+                try { window = FindVideo(last, out at); }
+                catch (COMException) { media = null; continue; }
+                theatre = window != IntPtr.Zero && FillsScreen(window, at) ? window : IntPtr.Zero;
+            }
+            if (window == IntPtr.Zero)
+            {
+                if (said != null && ++missing >= 5)  // not for a moment's pause or loading
+                {
+                    Say("no-video");
+                    said = null;
+                }
+                continue;
+            }
+            missing = 0;
+            last = window;
+            string now = "video " + window.ToInt64() + " " + at.Left + " " + at.Top + " " + at.Right + " " + at.Bottom + " " + (theatre != IntPtr.Zero ? 1 : 0);
+            if (now != said)
+                Say(now);
+            said = now;
+        }
+    }
+
+    // Windows versions that cannot tell what is playing simply have no videos.
+    static void WatchVideos()
+    {
+        try { LookForVideos(); }
+        catch (Exception) { }
+    }
+
     static void Begin(ThreadStart work)
     {
         var thread = new Thread(work);
@@ -421,6 +574,7 @@ static class Hotkey
         Begin(Listen);
         Begin(Watch);
         Begin(Follow);
+        Begin(WatchVideos);
 
         if (!RegisterHotKey(IntPtr.Zero, 1, Control | Alt | NoRepeat, 'B'))
         {
