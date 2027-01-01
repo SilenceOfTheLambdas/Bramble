@@ -1,0 +1,148 @@
+extends PopupPanel
+## The right-click menu. It remembers its settings between runs.
+
+signal changed
+signal quit_chosen
+
+const CHAOS := ["Calm", "Mildly annoying", "Full menace"]
+const INK := Color("2b2321")
+const PAPER := Color("f4efd8")
+const GREEN := Color("5f8f5a")
+
+var file := "user://settings.cfg"
+## 0 is calm, 1 is mildly annoying and 2 is full menace.
+var chaos := 1
+## Bramble's size, where 1 is normal.
+var size_factor := 1.0
+var sound := true
+
+var _chaos_name := Label.new()
+var _size_name := Label.new()
+var _chaos_slider := HSlider.new()
+var _size_slider := HSlider.new()
+var _sound_switch := CheckButton.new()
+var _quit := Button.new()
+
+
+func _ready() -> void:
+	_read()
+	theme = _make_theme()
+	var rows := VBoxContainer.new()
+	rows.custom_minimum_size.x = 210
+	rows.add_theme_constant_override("separation", 6)
+	add_child(rows)
+	_add_slider(rows, "Chaos", _chaos_name, _chaos_slider, 0, 2, 1, chaos)
+	_add_slider(rows, "Size", _size_name, _size_slider, 0.75, 1.25, 0.125, size_factor)
+	_sound_switch.text = "Sound"
+	_sound_switch.button_pressed = sound
+	rows.add_child(_sound_switch)
+	_quit.text = "Quit"
+	rows.add_child(_quit)
+	_show_names()
+	AudioServer.set_bus_mute(0, not sound)
+
+	_chaos_slider.value_changed.connect(func(value: float) -> void:
+		chaos = int(value)
+		_apply())
+	_size_slider.value_changed.connect(func(value: float) -> void:
+		size_factor = value
+		_apply())
+	_sound_switch.toggled.connect(func(on: bool) -> void:
+		sound = on
+		_apply())
+	_quit.pressed.connect(quit_chosen.emit)
+
+
+## Opens beside a point on the screen, kept inside the area given.
+func open(at: Vector2i, area: Rect2i) -> void:
+	reset_size()
+	var corner := at - Vector2i(size.x / 2, size.y + 8)
+	corner = corner.clamp(area.position, area.end - size)
+	popup(Rect2i(corner, size))
+
+
+func _apply() -> void:
+	AudioServer.set_bus_mute(0, not sound)
+	_show_names()
+	var saved := ConfigFile.new()
+	saved.set_value("bramble", "chaos", chaos)
+	saved.set_value("bramble", "size", size_factor)
+	saved.set_value("bramble", "sound", sound)
+	saved.save(file)
+	changed.emit()
+
+
+func _read() -> void:
+	var saved := ConfigFile.new()
+	if saved.load(file) != OK:
+		return
+	chaos = clampi(int(saved.get_value("bramble", "chaos", chaos)), 0, 2)
+	size_factor = clampf(float(saved.get_value("bramble", "size", size_factor)), 0.75, 1.25)
+	sound = bool(saved.get_value("bramble", "sound", sound))
+
+
+func _show_names() -> void:
+	_chaos_name.text = CHAOS[chaos]
+	_size_name.text = "%d%%" % roundi(size_factor * 100.0)
+
+
+func _add_slider(rows: Container, title_text: String, value_name: Label, slider: HSlider, low: float, high: float, step: float, value: float) -> void:
+	var line := HBoxContainer.new()
+	var title_label := Label.new()
+	title_label.text = title_text
+	title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(title_label)
+	line.add_child(value_name)
+	rows.add_child(line)
+	slider.min_value = low
+	slider.max_value = high
+	slider.step = step
+	slider.value = value
+	slider.tick_count = roundi((high - low) / step) + 1
+	slider.ticks_on_borders = true
+	slider.custom_minimum_size.y = 22
+	rows.add_child(slider)
+
+
+func _box(fill: Color, border: int, margin: int) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = fill
+	box.border_color = INK
+	box.set_border_width_all(border)
+	box.set_content_margin_all(margin)
+	return box
+
+
+func _make_theme() -> Theme:
+	var look := Theme.new()
+	look.default_font_size = 14
+	look.set_stylebox("panel", "PopupPanel", _box(PAPER, 2, 12))
+	for type: String in ["Label", "Button", "CheckButton"]:
+		for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+			look.set_color(state, type, INK)
+	var groove := _box(Color("cfc9ae"), 1, 0)
+	groove.content_margin_top = 4
+	groove.content_margin_bottom = 4
+	look.set_stylebox("slider", "HSlider", groove)
+	for state: String in ["grabber_area", "grabber_area_highlight"]:
+		look.set_stylebox(state, "HSlider", _box(GREEN, 1, 0))
+	look.set_stylebox("normal", "Button", _box(Color("e6dfc0"), 2, 5))
+	look.set_stylebox("hover", "Button", _box(Color("d9a08c"), 2, 5))
+	look.set_stylebox("pressed", "Button", _box(Color("c97f68"), 2, 5))
+	for type: String in ["Button", "CheckButton", "HSlider"]:
+		look.set_stylebox("focus", type, StyleBoxEmpty.new())
+	for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
+		look.set_stylebox(state, "CheckButton", StyleBoxEmpty.new())
+	# Ready-made icons are white, for dark themes, so draw our own.
+	look.set_icon("grabber", "HSlider", _svg(16, '<circle cx="8" cy="8" r="6.5" fill="#5f8f5a" stroke="#2b2321" stroke-width="2"/>'))
+	look.set_icon("grabber_highlight", "HSlider", _svg(16, '<circle cx="8" cy="8" r="6.5" fill="#7db377" stroke="#2b2321" stroke-width="2"/>'))
+	look.set_icon("tick", "HSlider", _svg(2, '<rect width="2" height="2" fill="#2b2321"/>'))
+	look.set_icon("checked", "CheckButton", _svg(34, '<rect x="1" y="9" width="32" height="16" rx="8" fill="#5f8f5a" stroke="#2b2321" stroke-width="2"/><circle cx="25" cy="17" r="5" fill="#f4efd8" stroke="#2b2321" stroke-width="2"/>'))
+	look.set_icon("unchecked", "CheckButton", _svg(34, '<rect x="1" y="9" width="32" height="16" rx="8" fill="#cfc9ae" stroke="#2b2321" stroke-width="2"/><circle cx="9" cy="17" r="5" fill="#f4efd8" stroke="#2b2321" stroke-width="2"/>'))
+	return look
+
+
+func _svg(side: int, shapes: String) -> ImageTexture:
+	var image := Image.new()
+	image.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d">%s</svg>' % [side, side, shapes])
+	return ImageTexture.create_from_image(image)

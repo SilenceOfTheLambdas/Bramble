@@ -2,19 +2,18 @@ extends Node2D
 ## Bramble walks, waits, naps and flies around the screen in a small transparent window.
 ## The animations are pictures rendered from 3D models by tools/bake.py.
 
-## Screen pixels per pixel of the rendered pictures.
-const SCALE := 0.36
-## Distances tuned by eye were set at 0.45, so this keeps them in proportion.
-const RATIO := SCALE / 0.45
-## Empty room on both sides of the picture, for the flames.
-const MARGIN := 130.0 * RATIO
+## Screen pixels per pixel of the rendered pictures, at normal size.
+const NORMAL_SCALE := 0.36
+## The pictures are kept at this scale, the largest size on the menu, and shrunk to fit.
+const ART_SCALE := 0.45
 const WALK_CYCLE := 1.0
 const IDLE_CYCLE := 4.0
 const FLAPS_PER_SECOND := 1.6
 const BREATH_CYCLE := 3.6
 ## Window speed that matches the planted feet: 0.17 model units (190 picture
 ## pixels each) travelled in the 65% of a step that a foot is on the ground.
-const WALK_SPEED := 0.17 * 190.0 * SCALE / (0.65 * WALK_CYCLE)
+## In picture pixels: see _walk_speed.
+const WALK_SPEED := 0.17 * 190.0 / (0.65 * WALK_CYCLE)
 const FLY_SPEED := 120.0
 const CLIMB_SPEED := 110.0
 ## Bramble glides this high until the wings are up, then lands.
@@ -59,7 +58,24 @@ const DURATIONS := {
 	"nest": Vector2(0, 0),
 }
 
+## What Bramble likes to do after walking or idling, for each level of chaos.
+const HABITS := [
+	{"walk": {"idle": 85, "fly": 15}, "idle": {"walk": 60, "bed": 32, "fly": 8}},
+	{"walk": {"idle": 55, "fly": 30, "fire": 15}, "idle": {"walk": 35, "bed": 17, "fly": 18, "fire": 15, "fetch": 15}},
+	{"walk": {"idle": 25, "fly": 40, "fire": 35}, "idle": {"walk": 15, "bed": 5, "fly": 23, "fire": 32, "fetch": 25}},
+]
+## How long the quiet activities last, against DURATIONS.
+const PATIENCE := [1.6, 1.0, 0.5]
+
 var _frames := {}
+## Set by the size on the menu. "ratio" is against ART_SCALE, where distances were tuned.
+var _ratio := 1.0
+## Empty room on both sides of the picture, for the flames.
+var _margin := 0.0
+var _walk_speed := 0.0
+var _menu := preload("res://menu.gd").new()
+## Outlines and mouths as rendered, before scaling.
+var _raw := {}
 ## Outline of each animation in screen pixels, facing left.
 var _hulls := {}
 ## Where the mouth is in each picture, and a point ahead of it, by animation.
@@ -106,12 +122,11 @@ var _snapshot_path := ""
 
 func _ready() -> void:
 	_load_frames()
-	_size = _frames["idle"][0].get_size()
-	get_window().size = Vector2i(roundi(_size.x + 2.0 * MARGIN), int(_size.y))
 	_screen = get_window().current_screen
+	add_child(_menu)
+	_resize()
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	add_child(_sprite)
-	_flames.scale = Vector2.ONE * RATIO
 	add_child(_flames)
 	_loot_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_child(_loot_sprite)
@@ -139,8 +154,10 @@ func _ready() -> void:
 	var area := DisplayServer.screen_get_usable_rect(_screen)
 	var window := get_window()
 	_x = area.end.x - _size.x - 40
-	window.position = Vector2i(int(_x - MARGIN), roundi(area.end.y - _floor))
+	window.position = Vector2i(int(_x - _margin), roundi(area.end.y - _floor))
 	_hoard.position = Vector2i(area.end.x - _hoard.size.x if HOARD_SIDE > 0 else area.position.x, area.end.y - _hoard.size.y)
+	_menu.changed.connect(_on_menu_changed)
+	_menu.quit_chosen.connect(get_tree().quit)
 	_hoard.poked.connect(_on_hoard_poked)
 	_hoard.visibility_changed.connect(_stay_in_front)
 	add_child(_hoard)
@@ -160,17 +177,40 @@ func _load_frames() -> void:
 			image.convert(Image.FORMAT_RGBA8)
 			# Shrink once here: sharper than scaling while drawing, and uses less memory.
 			image.fix_alpha_edges()
-			image.resize(roundi(image.get_width() * SCALE), roundi(image.get_height() * SCALE), Image.INTERPOLATE_LANCZOS)
+			image.resize(roundi(image.get_width() * ART_SCALE), roundi(image.get_height() * ART_SCALE), Image.INTERPOLATE_LANCZOS)
 			textures.append(ImageTexture.create_from_image(image))
 		_frames[animation] = textures
+	_raw = data
+
+
+## Fits everything to the size on the menu, keeping Bramble's middle where it was.
+func _resize() -> void:
+	var art := NORMAL_SCALE * _menu.size_factor
+	_ratio = art / ART_SCALE
+	_margin = 130.0 * _ratio
+	_walk_speed = WALK_SPEED * art
+	var middle := _x + _size.x / 2.0
+	_size = (_frames["idle"][0].get_size() * _ratio).round()
+	_x = middle - _size.x / 2.0
+	for animation: String in _raw:
 		var hull := PackedVector2Array()
-		for point: Array in data[animation].hull:
-			hull.append(Vector2(point[0], point[1]) * SCALE)
+		for point: Array in _raw[animation].hull:
+			hull.append(Vector2(point[0], point[1]) * art)
 		_hulls[animation] = hull
 		_mouths[animation] = []
-		for spot: Array in data[animation].get("mouth", []):
-			_mouths[animation].append(PackedVector2Array([Vector2(spot[0], spot[1]) * SCALE, Vector2(spot[2], spot[3]) * SCALE]))
-	_floor = _lowest("idle") - 5.0 * SCALE
+		for spot: Array in _raw[animation].get("mouth", []):
+			_mouths[animation].append(PackedVector2Array([Vector2(spot[0], spot[1]) * art, Vector2(spot[2], spot[3]) * art]))
+	_floor = _lowest("idle") - 5.0 * art
+	_sprite.scale = Vector2.ONE * _ratio
+	_flames.scale = Vector2.ONE * _ratio
+	_flames.put_out()
+	_shape_key = ""
+	get_window().size = Vector2i(roundi(_size.x + 2.0 * _margin), int(_size.y))
+
+
+func _on_menu_changed() -> void:
+	if not is_equal_approx(_ratio, NORMAL_SCALE * _menu.size_factor / ART_SCALE):
+		_resize()
 
 
 func _lowest(animation: String) -> float:
@@ -209,13 +249,13 @@ func _mouth() -> Array[Vector2]:
 	if picked[2]:
 		at.x = _size.x - at.x
 		heading.x = -heading.x
-	return [at + Vector2(MARGIN, 0), heading]
+	return [at + Vector2(_margin, 0), heading]
 
 
 ## Blows flames from the mouth, which moves with the pictures, then a little smoke.
 func _breathe_fire(delta: float) -> void:
 	var mouth := _mouth()
-	var from := mouth[0] / RATIO
+	var from := mouth[0] / _ratio
 	var heading := mouth[1]
 	if _state == "blast":  # aim at the cursor, as far as the neck allows
 		var cursor := Vector2(DisplayServer.mouse_get_position() - get_window().position)
@@ -395,11 +435,11 @@ func _move(delta: float) -> void:
 	var heading := float(_direction)
 	match _clip:
 		"walk":
-			speed = WALK_SPEED * _pace
+			speed = _walk_speed * _pace
 		"setoff":
-			speed = WALK_SPEED * smoothstep(0.0, 1.0, _progress)
+			speed = _walk_speed * smoothstep(0.0, 1.0, _progress)
 		"halt", "halthalf":
-			speed = WALK_SPEED * smoothstep(1.0, 0.0, _progress)
+			speed = _walk_speed * smoothstep(1.0, 0.0, _progress)
 		"takeoff":
 			var off := smoothstep(0.55, 1.0, _progress)
 			speed = _fly_speed() * off
@@ -409,7 +449,7 @@ func _move(delta: float) -> void:
 			_altitude = _landing_from * smoothstep(0.4, 0.0, _progress)
 		"turn", "turnback", "flyturn", "flyturnback":
 			# The window follows the curve: slowing, then setting off back.
-			speed = _fly_speed() if _clip.begins_with("fly") else WALK_SPEED
+			speed = _fly_speed() if _clip.begins_with("fly") else _walk_speed
 			heading = -_direction * cos(PI * lerpf(_progress, smoothstep(0.0, 1.0, _progress), 0.6))
 	if _clip.begins_with("fly"):
 		speed = _fly_speed()
@@ -433,13 +473,13 @@ func _move(delta: float) -> void:
 	elif _state == "go":
 		if _clip == "fly":
 			_wants_turn = inside and (_target_x - _x) * _direction < -40.0
-	elif _clip == "walk" and ahead < WALK_SPEED * (WALK_CYCLE + 0.4):
+	elif _clip == "walk" and ahead < _walk_speed * (WALK_CYCLE + 0.4):
 		_wants_turn = true
 	elif _clip == "fly" and ahead < FLY_SPEED * (1.0 / FLAPS_PER_SECOND + 0.4):
 		_wants_turn = true
 	if inside and _state != "fetch":
 		_x = clampf(_x, left_edge, right_edge)
-	window.position = Vector2i(roundi(_x - MARGIN), roundi(area.end.y - _floor - _altitude))
+	window.position = Vector2i(roundi(_x - _margin), roundi(area.end.y - _floor - _altitude))
 
 
 ## Whether Bramble keeps its height, or comes down to land.
@@ -510,22 +550,9 @@ func _go(x: float, facing: int, then: String) -> void:
 
 
 func _next_state() -> String:
-	var roll := randf()
 	match _state:
-		"walk":
-			if roll < 0.15 and _has_room_for_fire():
-				return "fire"
-			return "idle" if roll < 0.7 else "fly"
-		"idle":
-			if roll < 0.15 and _has_room_for_fire():
-				return "fire"
-			if roll < 0.3 and not _hoard.is_full() and _free_edges():
-				return "fetch"
-			if roll < 0.65:
-				return "walk"
-			if roll < 0.82:  # bedtime: sometimes on top of the treasure
-				return "nest" if _hoard.pieces and randf() < 0.5 else "potter"
-			return "fly"
+		"walk", "idle":
+			return _pick_next(HABITS[_menu.chaos][_state])
 		"potter":
 			return "circle"
 		"circle":
@@ -533,10 +560,31 @@ func _next_state() -> String:
 	return "idle"
 
 
+## Picks one of the activities that are possible now, by their weights.
+func _pick_next(weights: Dictionary) -> String:
+	var possible := {}
+	var total := 0.0
+	for activity: String in weights:
+		if activity == "fire" and not _has_room_for_fire():
+			continue
+		if activity == "fetch" and (_hoard.is_full() or not _free_edges()):
+			continue
+		possible[activity] = weights[activity]
+		total += weights[activity]
+	var roll := randf() * total
+	for activity: String in possible:
+		roll -= possible[activity]
+		if roll < 0.0:
+			if activity == "bed":  # sometimes on top of the treasure
+				return "nest" if _hoard.pieces and randf() < 0.5 else "potter"
+			return activity
+	return "walk"
+
+
 ## Flames would go off the screen if Bramble were facing a nearby edge.
 func _has_room_for_fire() -> bool:
 	var area := DisplayServer.screen_get_usable_rect(_screen)
-	return (_x - area.position.x if _direction < 0 else area.end.x - _size.x - _x) > MARGIN
+	return (_x - area.position.x if _direction < 0 else area.end.x - _size.x - _x) > _margin
 
 
 func _start(state: String) -> void:
@@ -544,11 +592,13 @@ func _start(state: String) -> void:
 		_go(_hoard_middle() - _size.x / 2.0, 0, "circle")
 		return
 	if state == "guard":
-		_go(_beside_hoard(70.0 * RATIO), HOARD_SIDE, "blast")
+		_go(_beside_hoard(70.0 * _ratio), HOARD_SIDE, "blast")
 		return
 	_state = state
 	var lasts: Vector2 = DURATIONS.get(state, Vector2.ZERO)
 	_state_left = randf_range(lasts.x, lasts.y)
+	if state in ["walk", "idle", "sleep"]:
+		_state_left *= PATIENCE[_menu.chaos]
 	if state == "fetch":
 		var edges := _free_edges()
 		_exit = edges.pick_random() if edges else HOARD_SIDE
@@ -586,7 +636,7 @@ func _show() -> void:
 	_sprite.texture = _frames[animation][picked[1]]
 	_sprite.flip_h = mirrored
 	_sprite.centered = false
-	_sprite.position = Vector2(MARGIN, -hop)
+	_sprite.position = Vector2(_margin, -hop)
 
 	_loot_sprite.visible = _loot != ""
 	if _loot:
@@ -601,7 +651,7 @@ func _show() -> void:
 		var at := Vector2(0.3 - rise * 0.14, 0.52 - rise * 0.25) * _size
 		if mirrored:
 			at.x = _size.x - at.x - 10.0
-		_snores[i].position = at + Vector2(MARGIN, 0)
+		_snores[i].position = at + Vector2(_margin, 0)
 		_snores[i].modulate.a = sin(rise * PI)
 		_snores[i].visible = asleep
 
@@ -630,10 +680,10 @@ func _set_shape(animation: String, mirrored: bool) -> void:
 			for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
 				points.append(at + corner * _hoard.PIECE * 0.7)
 	if animation == "fire":
-		for corner: Vector2 in [Vector2(-MARGIN, 0), Vector2(-MARGIN, _size.y), Vector2(_size.x * 0.3, _size.y)]:
+		for corner: Vector2 in [Vector2(-_margin, 0), Vector2(-_margin, _size.y), Vector2(_size.x * 0.3, _size.y)]:
 			points.append(Vector2(_size.x - corner.x if mirrored else corner.x, corner.y))
 	for i in points.size():
-		points[i].x += MARGIN
+		points[i].x += _margin
 	get_window().mouse_passthrough_polygon = Geometry2D.convex_hull(points)
 
 
@@ -659,7 +709,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif _clip in ["idle", "walk"]:
 				_hop = 0.4
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
-			get_tree().quit()
+			_menu.open(DisplayServer.mouse_get_position(), DisplayServer.screen_get_usable_rect(_screen))
 
 
 func _save_snapshot() -> void:

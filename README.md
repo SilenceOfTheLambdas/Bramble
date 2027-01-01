@@ -17,7 +17,7 @@ Needs [Godot 4.8](https://godotengine.org/). From this folder:
 
 - **Left-click** the dragon to make it hop, or to wake it up.
 - **Left-click** the treasure to make the dragon come and defend it.
-- **Right-click** the dragon to send it away (quit).
+- **Right-click** the dragon for a menu: chaos (calm, mildly annoying or full menace), size, sound and quit.
 
 To start with a particular activity (`idle`, `walk`, `sleep`, `fly`, `fire`, `fetch`, `nest` or `guard`), add `-- --state fly`. `sleep` plays the whole bedtime routine: a short wander, a circle on the spot, then curling up.
 
@@ -46,7 +46,8 @@ blender --background --factory-startup --python tools/bake.py -- bramble.glb art
 - [x] Movement: walk, idle, fly, sleep
 - [x] Fire breathing
 - [x] The hoard: fetching, nesting and guarding
-- [ ] Controls: chaos slider (default "mildly annoying"), sounds, "go away" hotkey
+- [x] Right-click menu: chaos, size, sound, quit
+- [ ] Controls: "go away" hotkey, sounds
 - [ ] Cursor theft (lowest priority)
 - [ ] Packaging: Windows, then Linux
 
