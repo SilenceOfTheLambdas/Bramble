@@ -26,7 +26,14 @@ To run it from the project instead, you need [Godot 4.8](https://godotengine.org
 
 The menu settings and the treasure are remembered between runs.
 
-To start with a particular activity (`idle`, `walk`, `sleep`, `fly`, `fire`, `fetch`, `nest` or `guard`), add `-- --state fly`. `sleep` plays the whole bedtime routine: a short wander, a circle on the spot, then curling up.
+To start with a particular activity (`idle`, `walk`, `sleep`, `fly`, `fire`, `fetch`, `nest`, `guard` or `steal`), add `-- --state fly`. `sleep` plays the whole bedtime routine: a short wander, a circle on the spot, then curling up.
+
+## Pointer theft
+
+On Full menace only, Bramble sometimes swoops in, grabs the mouse pointer and carries it a
+short way. It lets go after 1.8 seconds, or at once if you shake the mouse or press a mouse
+button. It never takes the pointer while a button is held or something is full screen, and
+leaves it alone for at least 90 seconds afterwards (Windows only).
 
 ## The hoard
 
@@ -60,7 +67,8 @@ and when it plays. Run the script again after changing it, with any Python that 
 ## The hotkey
 
 Godot cannot hear keys while another app is in use, so `helpers/hotkey.exe` does it. It asks
-Windows for that one combination only, and ends when Bramble does. To rebuild it from
+Windows for that one combination only, and ends when Bramble does. While Bramble is after the
+pointer, it also tells him when a mouse button is held or something is full screen. To rebuild it from
 `hotkey.cs`, run `helpers\build.ps1`.
 
 ## Packaging
@@ -89,7 +97,7 @@ git push origin v1.0.0
 - [x] Right-click menu: chaos, size, sound, quit
 - [x] "Go away" hotkey
 - [x] Sounds
-- [ ] Cursor theft (lowest priority)
+- [x] Pointer theft
 - [x] Packaging for Windows
 - [ ] Packaging for Linux
 

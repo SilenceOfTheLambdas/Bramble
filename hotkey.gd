@@ -1,9 +1,14 @@
 extends Node
-## Listens for Ctrl+Alt+B in any app, through the small Windows program in helpers.
+## Listens for Ctrl+Alt+B in any app, through the small Windows program in helpers,
+## which also says when the mouse pointer should be left alone.
 
 signal pressed
 ## "state" is "ready", or "taken" when another program already uses the keys.
 signal settled(state: String)
+
+## Whether a mouse button is held or something is full screen. Only kept up to date
+## between watch(true) and watch(false); otherwise it plays safe.
+var busy := true
 
 var _pipe: FileAccess
 var _helper := 0
@@ -19,6 +24,17 @@ func _ready() -> void:
 		return
 	_pipe = started.stdio
 	_helper = started.pid
+
+
+func can_watch() -> bool:
+	return _pipe != null and OS.is_process_running(_helper)
+
+
+func watch(on: bool) -> void:
+	busy = true
+	if can_watch():
+		_pipe.store_string("watch\n" if on else "rest\n")
+		_pipe.flush()
 
 
 ## Next to Bramble once packaged, and in the project until then.
@@ -37,6 +53,8 @@ func _process(_delta: float) -> void:
 		_heard = _heard.substr(_heard.find("\n") + 1)
 		if word == "press":
 			pressed.emit()
+		elif word in ["busy", "free"]:
+			busy = word == "busy"
 		elif word:
 			settled.emit(word)
 

@@ -30,6 +30,15 @@ const RUSH_FLAPS := 1.6
 const RUSH_MOVES := 1.8
 ## Sent away, Bramble shoots off upwards, so that it is gone within a few seconds.
 const LEAVING_CLIMB := 5.0
+## Stealing the pointer: how long Bramble chases it and then keeps it, in seconds, how
+## fast it carries it, and how long it leaves the pointer alone afterwards.
+const CHASE_SECONDS := 12.0
+const KEEP_SECONDS := 1.8
+const KEEP_SPEED := 170.0
+const STEAL_REST := 90.0
+## How close the mouth has to come, and how far the mouse has to be shaken to get away.
+const GRAB_REACH := 22.0
+const SHAKE := 220.0
 ## How close counts as being there.
 const NEAR := 16.0
 ## The corner that the hoard is in: 1 is right, -1 is left.
@@ -59,13 +68,14 @@ const DURATIONS := {
 	"fetch": Vector2(0, 0),
 	"guard": Vector2(0, 0),
 	"nest": Vector2(0, 0),
+	"steal": Vector2(0, 0),
 }
 
 ## What Bramble likes to do after walking or idling, for each level of chaos.
 const HABITS := [
 	{"walk": {"idle": 85, "fly": 15}, "idle": {"walk": 60, "bed": 32, "fly": 8}},
 	{"walk": {"idle": 55, "fly": 30, "fire": 15}, "idle": {"walk": 35, "bed": 17, "fly": 18, "fire": 15, "fetch": 15}},
-	{"walk": {"idle": 25, "fly": 40, "fire": 35}, "idle": {"walk": 15, "bed": 5, "fly": 23, "fire": 32, "fetch": 25}},
+	{"walk": {"idle": 25, "fly": 35, "fire": 30, "steal": 10}, "idle": {"walk": 15, "bed": 5, "fly": 20, "fire": 25, "fetch": 20, "steal": 15}},
 ]
 ## How long the quiet activities last, against DURATIONS.
 const PATIENCE := [1.6, 1.0, 0.5]
@@ -115,6 +125,12 @@ var _coming_down := false
 var _exit := 1
 var _away_left := 0.0
 var _loot := ""
+## The pointer, while Bramble is after it or has it.
+var _has_pointer := false
+var _steal_left := 0.0
+var _steal_rest := 20.0
+var _pointer_put := Vector2i.ZERO
+var _struggle := 0.0
 var _loot_sprite := Sprite2D.new()
 var _hoard := preload("res://hoard.gd").new()
 var _screen := 0
@@ -218,6 +234,8 @@ func _resize() -> void:
 func _on_menu_changed() -> void:
 	if not is_equal_approx(_ratio, NORMAL_SCALE * _menu.size_factor / ART_SCALE):
 		_resize()
+	if _state == "steal":
+		_start("fly")
 
 
 func _lowest(animation: String) -> float:
@@ -234,6 +252,7 @@ func _process(delta: float) -> void:
 		return
 	_time += delta
 	_hop = maxf(_hop - delta, 0.0)
+	_steal_rest = maxf(_steal_rest - delta, 0.0)
 	var clip := _clip
 	var before := _progress
 	_play(delta)
@@ -286,9 +305,9 @@ func _breathe_fire(delta: float) -> void:
 			_flames.smoke(from, heading)
 
 
-## Somebody touched the treasure.
+## Somebody touched the treasure, or the pointer is there for the taking.
 func _rushing() -> bool:
-	return _state == "leave" or (_state == "go" and _then == "blast") or (_state == "blast" and _clip != "fire")
+	return (_state == "steal" and not _has_pointer) or _state == "leave" or (_state == "go" and _then == "blast") or (_state == "blast" and _clip != "fire")
 
 
 func _fly_speed() -> float:
@@ -370,7 +389,7 @@ func _leave_standing() -> void:
 			_begin("settle")
 		"fire", "blast":
 			_begin("fire")
-		"fetch", "leave":
+		"fetch", "leave", "steal":
 			_begin("takeoff")
 		"drop":
 			_hoard.add(_loot, Vector2(get_window().position) + _loot_sprite.position)
@@ -470,7 +489,7 @@ func _move(delta: float) -> void:
 			speed = _fly_speed() if _clip.begins_with("fly") else _walk_speed
 			heading = -_direction * cos(PI * lerpf(_progress, smoothstep(0.0, 1.0, _progress), 0.6))
 	if _clip.begins_with("fly"):
-		speed = _fly_speed()
+		speed = _swoop(delta) if _state == "steal" else _fly_speed()
 		var target := _cruise_altitude if _stays_up() else LANDING_HEIGHT * 0.9
 		_altitude = move_toward(_altitude, target, _climb_speed() * delta)
 
@@ -491,6 +510,8 @@ func _move(delta: float) -> void:
 	elif _state == "go":
 		if _clip == "fly":
 			_wants_turn = inside and (_target_x - _x) * _direction < -40.0
+	elif _state == "steal":
+		pass  # _swoop decides
 	elif _clip == "walk" and ahead < _walk_speed * (WALK_CYCLE + 0.4):
 		_wants_turn = true
 	elif _clip == "fly" and ahead < FLY_SPEED * (1.0 / FLAPS_PER_SECOND + 0.4):
@@ -501,6 +522,75 @@ func _move(delta: float) -> void:
 		_vanish()
 		return
 	window.position = Vector2i(roundi(_x - _margin), roundi(area.end.y - _floor - _altitude))
+	if _has_pointer:
+		_pointer_put = Vector2i(_mouth_on_screen())
+		_put_pointer(_pointer_put)
+
+
+## Chases the pointer and carries it off a short way. Returns the speed, which is
+## below zero to hover backwards.
+func _swoop(delta: float) -> float:
+	_steal_left -= delta
+	var area := DisplayServer.screen_get_usable_rect(_screen)
+	var pointer := _pointer()
+	if _has_pointer:
+		# Anywhere the pointer went by itself is somebody pulling at it.
+		_struggle = maxf(_struggle - 400.0 * delta, 0.0) + Vector2(pointer - _pointer_put).length()
+		var room := (_x - area.position.x) if _direction < 0 else (area.end.x - _size.x - _x)
+		if _steal_left <= 0.0 or _struggle > SHAKE or _hotkey.busy or _menu.visible or room < 20.0:
+			_start("fly")
+		return KEEP_SPEED
+
+	if _steal_left <= 0.0 or _menu.visible or not area.has_point(pointer):
+		_start("fly")
+		return _fly_speed()
+	var mouth := _mouth_on_screen()
+	_cruise_altitude = clampf(_height_to_reach(pointer.y), 5.0, area.size.y - _size.y)
+	if _clip != "fly":
+		return 60.0
+	if mouth.distance_to(pointer) < GRAB_REACH * maxf(_ratio, 0.8) and not _hotkey.busy:
+		_has_pointer = true
+		_steal_left = KEEP_SECONDS
+		_struggle = 0.0
+		_pointer_put = pointer
+		_cruise_altitude = minf(_altitude + 70.0, area.size.y - _size.y)
+		_voice.play("chirp")
+		return KEEP_SPEED
+	var ahead := (pointer.x - mouth.x) * _direction
+	# Turning puts the mouth at the other end, so only turn for a pointer beyond that.
+	_wants_turn = ahead < -absf(_size.x - 2.0 * _mouths["fly"][0][0].x) - 20.0
+	if ahead > 0.0 and absf(pointer.y - mouth.y) > 60.0:
+		ahead = maxf(ahead - 80.0, 0.0)  # get level with it first
+	return clampf(ahead * 3.0, -90.0, _fly_speed())
+
+
+func _mouth_on_screen() -> Vector2:
+	return Vector2(get_window().position) + _mouth()[0]
+
+
+## How high to fly for the mouth to be level with this point on the screen.
+func _height_to_reach(y: float) -> float:
+	var area := DisplayServer.screen_get_usable_rect(_screen)
+	return area.end.y - _floor + _mouths["fly"][0][0].y - y
+
+
+func _can_steal() -> bool:
+	var pointer := _pointer()
+	return (_steal_rest <= 0.0 and _hotkey.can_watch() and not _menu.visible
+		and DisplayServer.screen_get_usable_rect(_screen).has_point(pointer) and _height_to_reach(pointer.y) > -10.0)
+
+
+func _pointer() -> Vector2i:
+	return DisplayServer.mouse_get_position()
+
+
+func _put_pointer(at: Vector2i) -> void:
+	# Godot counts from whichever of our windows was used last, so check and correct.
+	var local := at - get_window().position
+	DisplayServer.warp_mouse(local)
+	var off := at - DisplayServer.mouse_get_position()
+	if off != Vector2i.ZERO:
+		DisplayServer.warp_mouse(local + off)
 
 
 ## Whether Bramble keeps its height, or comes down to land.
@@ -511,7 +601,7 @@ func _stays_up() -> bool:
 		var inside := _x >= area.position.x and _x <= area.end.x - _size.x
 		var run := _altitude * FLY_SPEED / CLIMB_SPEED + (150.0 if _rushing() else 90.0)
 		_coming_down = inside and (absf(ahead) < 200.0 or (ahead > 0.0 and ahead < run))
-	return _state in ["fly", "fetch", "leave"] or (_state == "go" and not _coming_down)
+	return _state in ["fly", "fetch", "leave", "steal"] or (_state == "go" and not _coming_down)
 
 
 func _is_out_of_sight() -> bool:
@@ -652,6 +742,8 @@ func _pick_next(weights: Dictionary) -> String:
 			continue
 		if activity == "fetch" and (_hoard.is_full() or not _free_edges()):
 			continue
+		if activity == "steal" and not _can_steal():
+			continue
 		possible[activity] = weights[activity]
 		total += weights[activity]
 	var roll := randf() * total
@@ -677,6 +769,11 @@ func _start(state: String) -> void:
 	if state == "guard":
 		_go(_beside_hoard(70.0 * _ratio), HOARD_SIDE, "blast")
 		return
+	if _state == "steal" or state == "steal":
+		_has_pointer = false
+		_steal_left = CHASE_SECONDS
+		_steal_rest = STEAL_REST
+		_hotkey.watch(state == "steal")
 	_state = state
 	var lasts: Vector2 = DURATIONS.get(state, Vector2.ZERO)
 	_state_left = randf_range(lasts.x, lasts.y)
