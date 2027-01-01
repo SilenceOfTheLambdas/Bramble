@@ -31,7 +31,16 @@ arrow beside the clock. Before deleting the program, switch off "Start with Wind
 
 The menu settings and the treasure are remembered between runs.
 
-To start with a particular activity (`idle`, `walk`, `sleep`, `fly`, `fire`, `fetch`, `nest`, `guard` or `steal`), add `-- --state fly`. `sleep` plays the whole bedtime routine: a short wander, a circle on the spot, then curling up.
+To start with a particular activity (`idle`, `walk`, `sleep`, `fly`, `fire`, `fetch`, `nest`, `guard`, `steal` or `perch`), add `-- --state fly`. `sleep` plays the whole bedtime routine: a short wander, a circle on the spot, then curling up.
+
+## Resting on windows
+
+Bramble sometimes flies up and lies along the top of a window, with two legs hanging over the
+edge. It picks windows with enough room, mostly ones you are not using, and never maximised,
+full-screen or covered ones; it keeps off the minimise and close buttons. It rides along when you
+move the window gently, and falls off if you yank, minimise, maximise or close it. Click it to
+make it get up. The helper only looks at where windows are, never at their titles or contents
+(Windows only).
 
 ## Pointer theft
 
@@ -74,7 +83,7 @@ and when it plays. Run the script again after changing it, with any Python that 
 Godot cannot hear keys while another app is in use, so `helpers/hotkey.exe` does it. It asks
 Windows for that one combination only, and ends when Bramble does. While Bramble is after the
 pointer, it also tells him when a mouse button is held or something is full screen. It keeps Bramble off
-the taskbar, closes the menu when you click elsewhere, stops a second copy from running, and
+the taskbar, closes the menu when you click elsewhere, says where windows are for resting on, stops a second copy from running, and
 switches starting with Windows on and off. To rebuild it from
 `hotkey.cs`, run `helpers\build.ps1`.
 
@@ -108,8 +117,7 @@ git push origin v1.0.0
 - [x] Packaging for Windows
 - [x] Hidden from the taskbar, with a tray icon and a start with Windows switch
 - [x] Drag and throw, with a bumped head, and using both monitors
-- [ ] Resting on top of windows with two legs dangling, mostly ones not in use; never
-      maximised, full-screen or covered ones
+- [x] Resting on top of windows with two legs dangling
 - [ ] Watching videos (YouTube and Twitch first): sitting with his back to you, glancing
       round; staying out of the way of full-screen video; with a switch on the menu
 - [ ] Packaging for Linux

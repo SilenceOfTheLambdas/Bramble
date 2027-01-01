@@ -57,6 +57,15 @@ const WALL := Vector2(137, 247)
 const TUMBLE_REACH := 155.0
 ## Clips in which the picture may turn or be squashed anywhere in the window.
 const LOOSE := ["pickup", "held", "letgo", "tumble", "splat", "dazed"]
+## Resting on a window: the pictures are drawn this much further right and higher up, in
+## rendered pixels, to leave room for the legs below the edge (see tools/bake.py).
+const PERCHED := ["settledown", "dangle", "slip"]
+const PERCH_SHIFT := Vector2(22.8, 64.6)
+## Keep clear of the buttons at the right of a title bar, and this high above the floor.
+const PERCH_BUTTONS := 180
+const PERCH_LOWEST := 110.0
+## Moving the window faster than this, in pixels a second, shakes Bramble off.
+const YANK := 1500.0
 ## How close counts as being there.
 const NEAR := 16.0
 ## The corner that the hoard is in: 1 is right, -1 is left.
@@ -73,6 +82,7 @@ const MOVES := {
 	"turn": 1.2, "turnback": 1.2, "flyturn": 1.2, "flyturnback": 1.2,
 	"circle": 2.6, "settle": 3.2, "fire": 2.2,
 	"pickup": 0.22, "letgo": 0.3, "splat": 0.9, "dazed": 3.2,
+	"settledown": 3.6, "slip": 2.3,
 }
 
 ## How many seconds each activity lasts (shortest, longest).
@@ -89,13 +99,14 @@ const DURATIONS := {
 	"nest": Vector2(0, 0),
 	"steal": Vector2(0, 0),
 	"visit": Vector2(0, 0),
+	"perch": Vector2(25, 50),
 }
 
 ## What Bramble likes to do after walking or idling, for each level of chaos.
 const HABITS := [
-	{"walk": {"idle": 82, "fly": 13, "visit": 5}, "idle": {"walk": 60, "bed": 32, "fly": 8}},
-	{"walk": {"idle": 52, "fly": 25, "fire": 15, "visit": 8}, "idle": {"walk": 35, "bed": 17, "fly": 18, "fire": 15, "fetch": 15}},
-	{"walk": {"idle": 20, "fly": 30, "fire": 30, "steal": 10, "visit": 10}, "idle": {"walk": 15, "bed": 5, "fly": 20, "fire": 25, "fetch": 20, "steal": 15}},
+	{"walk": {"idle": 82, "fly": 13, "visit": 5, "perch": 12}, "idle": {"walk": 60, "bed": 32, "fly": 8, "perch": 14}},
+	{"walk": {"idle": 52, "fly": 25, "fire": 15, "visit": 8, "perch": 10}, "idle": {"walk": 35, "bed": 17, "fly": 18, "fire": 15, "fetch": 15, "perch": 12}},
+	{"walk": {"idle": 20, "fly": 30, "fire": 30, "steal": 10, "visit": 10, "perch": 8}, "idle": {"walk": 15, "bed": 5, "fly": 20, "fire": 25, "fetch": 20, "steal": 15, "perch": 8}},
 ]
 ## How long the quiet activities last, against DURATIONS.
 const PATIENCE := [1.6, 1.0, 0.5]
@@ -174,6 +185,13 @@ var _wall := Vector2i.ZERO
 var _angle := 0.0
 var _swing := 0.0
 var _squash := 0.0
+## The window Bramble is on or flying to: its name, edges, and how far along it to lie.
+var _perch := {}
+var _on_perch := false
+## Where the window has been lately, to notice it being yanked away.
+var _ride: Array = []
+## Started with "--state perch": go as soon as there is somewhere to rest.
+var _seeks_perch := false
 var _stars := preload("res://stars.gd").new()
 var _time := 0.0
 var _hop := 0.0
@@ -227,6 +245,13 @@ func _ready() -> void:
 	window.position = Vector2i(int(_x - _margin), roundi(area.end.y - _floor))
 	_hoard.position = Vector2i(area.end.x - _hoard.size.x if HOARD_SIDE > 0 else area.position.x, area.end.y - _hoard.size.y)
 	_hotkey.pressed.connect(_on_hotkey)
+	_hotkey.window_moved.connect(_on_window_moved)
+	_hotkey.window_covered.connect(_on_window_covered)
+	_hotkey.window_gone.connect(_on_window_gone)
+	_hotkey.perches_known.connect(func() -> void:
+		if _seeks_perch and _state == "idle" and _find_perches():
+			_seeks_perch = false
+			_start("perch"))
 	_add_tray()
 	_menu.away_chosen.connect(_on_hotkey)
 	_menu.changed.connect(_on_menu_changed)
@@ -238,7 +263,8 @@ func _ready() -> void:
 	_stay_in_front()
 	if args.size() == 2 and args[0] == "--state" and args[1] in DURATIONS:
 		# Asking for sleep shows the whole bedtime routine.
-		_start("potter" if args[1] == "sleep" else args[1])
+		_seeks_perch = args[1] == "perch"
+		_start({"sleep": "potter", "perch": "idle"}.get(args[1], args[1]))
 	_leave_standing()
 
 
@@ -312,7 +338,8 @@ func _resize() -> void:
 	_stars.scale = Vector2.ONE * art
 	_flames.put_out()
 	_shape_key = ""
-	get_window().size = Vector2i(roundi(_size.x + 2.0 * _margin), int(_size.y))
+	# Legs that hang over the edge of a window need more room below.
+	get_window().size = Vector2i(roundi(_size.x + 2.0 * _margin), ceili(_size.y + 30.0 * art))
 
 
 func _on_menu_changed() -> void:
@@ -342,9 +369,9 @@ func _process(delta: float) -> void:
 	var before := _progress
 	_play(delta)
 	if _clip == clip:
-		if _clip != "coiled" or _state == "sleep":
+		if (_clip != "coiled" or _state == "sleep") and (_clip != "dangle" or _state == "perch"):
 			_voice.follow(_clip, before, _progress)
-	elif clip == "coiled":
+	elif clip in ["coiled", "dangle"]:
 		_voice.stop("snore")
 	_move(delta)
 	if _clip == "fire":
@@ -407,7 +434,7 @@ func _climb_speed() -> float:
 
 ## Moves the current clip on. Changes happen only where the pictures match.
 func _play(delta: float) -> void:
-	if _state != "held" and _clip == {"potter": "walk", "sleep": "coiled"}.get(_state, _state):
+	if _state != "held" and _clip == {"potter": "walk", "sleep": "coiled", "perch": "dangle"}.get(_state, _state):
 		_state_left -= delta
 		if _state == "potter" and _state_left < POTTER_SECONDS * 0.45 and _state_left + delta >= POTTER_SECONDS * 0.45:
 			_wants_turn = true
@@ -419,6 +446,8 @@ func _play(delta: float) -> void:
 		var pace := 1.0
 		if _clip == "settle" and _state != "sleep":
 			pace = -1.3  # getting up again
+		elif _clip == "settledown" and _state != "perch":
+			pace = -2.0
 		elif _clip == "circle" and _state not in ["circle", "sleep"]:
 			pace = 2.0  # woken while circling: hurry round
 		if _rushing():
@@ -434,7 +463,7 @@ func _play(delta: float) -> void:
 		pace = _pace
 	elif _clip == "fly" and _rushing():
 		pace = RUSH_FLAPS
-	_progress += delta * pace / {"idle": IDLE_CYCLE, "walk": WALK_CYCLE, "fly": 1.0 / FLAPS_PER_SECOND, "coiled": BREATH_CYCLE, "held": 0.9, "tumble": 0.5}[_clip]
+	_progress += delta * pace / {"idle": IDLE_CYCLE, "walk": WALK_CYCLE, "fly": 1.0 / FLAPS_PER_SECOND, "coiled": BREATH_CYCLE, "dangle": 4.2, "held": 0.9, "tumble": 0.5}[_clip]
 	var wrapped := _progress >= 1.0
 	_progress = fposmod(_progress, 1.0)
 	match _clip:
@@ -444,12 +473,20 @@ func _play(delta: float) -> void:
 		"coiled":
 			if _state != "sleep":  # the breathing is slight enough to wake at any point
 				_begin("settle", 1.0)
+		"dangle":
+			if _state != "perch":
+				_begin("settledown", 1.0)
 		"walk":
 			if wrapped or (before < 0.5 and _progress >= 0.5):
 				_step_taken(0.0 if wrapped else 0.5)
 		"fly":
 			if wrapped and _wants_turn:
 				_begin_turn()
+			elif wrapped and _state == "perch" and _is_over_perch():
+				_on_perch = true
+				_ride = []
+				_landing_from = _altitude - _perch_height()
+				_begin("land")
 			elif wrapped and not _stays_up() and _altitude <= LANDING_HEIGHT:
 				_landing_from = _altitude
 				_begin("land")
@@ -467,6 +504,13 @@ func _begin_turn() -> void:
 
 
 func _leave_standing() -> void:
+	if _on_perch:
+		if _state == "perch":
+			_begin("settledown")
+		else:  # everything else happens on the ground, so fly down first
+			_forget_perch()
+			_begin("takeoff")
+		return
 	match _state:
 		"fly":
 			_begin("takeoff")
@@ -474,7 +518,7 @@ func _leave_standing() -> void:
 			_begin("settle")
 		"fire", "blast":
 			_begin("fire")
-		"fetch", "leave", "steal", "visit":
+		"fetch", "leave", "steal", "visit", "perch":
 			_begin("takeoff")
 		"drop":
 			_hoard.add(_loot, Vector2(get_window().position) + _loot_sprite.position)
@@ -546,6 +590,13 @@ func _finish(at_end: bool) -> void:
 				_begin("coiled")
 			else:
 				_leave_standing()
+		"settledown":
+			if at_end:
+				_begin("dangle")
+			else:
+				_leave_standing()
+		"slip":
+			_fall_off()
 		"pickup":
 			_begin("held")
 		"letgo":
@@ -565,6 +616,12 @@ func _finish(at_end: bool) -> void:
 func _move(delta: float) -> void:
 	if _state == "held":
 		_hang(delta)
+		return
+	if _clip == "slip":  # hanging in the air for a moment
+		get_window().position = Vector2i(roundi(_x - _margin), roundi(DisplayServer.screen_get_usable_rect(_screen).end.y - _floor - _altitude))
+		return
+	if _on_perch:
+		_ride_along(delta)
 		return
 	if _state == "thrown" and _clip != "dazed":
 		_hurtle(delta)
@@ -594,7 +651,11 @@ func _move(delta: float) -> void:
 			speed = _fly_speed() if _clip.begins_with("fly") else _walk_speed
 			heading = -_direction * cos(PI * lerpf(_progress, smoothstep(0.0, 1.0, _progress), 0.6))
 	if _clip.begins_with("fly"):
-		speed = _swoop(delta) if _state == "steal" else _fly_speed()
+		speed = _fly_speed()
+		if _state == "steal":
+			speed = _swoop(delta)
+		elif _state == "perch":
+			speed = _approach_perch()
 		var target := _cruise_altitude if _stays_up() else LANDING_HEIGHT * 0.9
 		_altitude = move_toward(_altitude, target, _climb_speed() * delta)
 
@@ -620,8 +681,8 @@ func _move(delta: float) -> void:
 	elif _state == "go":
 		if _clip == "fly":
 			_wants_turn = inside and (_target_x - _x) * _direction < -40.0
-	elif _state == "steal":
-		pass  # _swoop decides
+	elif _state in ["steal", "perch"]:
+		pass  # _swoop and _approach_perch decide
 	elif _clip == "walk" and ahead < _walk_speed * (WALK_CYCLE + 0.4):
 		_wants_turn = true
 	elif _clip == "fly" and ahead < FLY_SPEED * (1.0 / FLAPS_PER_SECOND + 0.4):
@@ -711,7 +772,7 @@ func _stays_up() -> bool:
 		var inside := _x >= area.position.x and _x <= area.end.x - _size.x
 		var run := _altitude * FLY_SPEED / CLIMB_SPEED + (150.0 if _rushing() else 90.0)
 		_coming_down = inside and (absf(ahead) < 200.0 or (ahead > 0.0 and ahead < run))
-	return _state in ["fly", "fetch", "leave", "steal", "visit"] or (_state == "go" and not _coming_down)
+	return _state in ["fly", "fetch", "leave", "steal", "visit", "perch"] or (_state == "go" and not _coming_down)
 
 
 func _is_out_of_sight() -> bool:
@@ -838,6 +899,138 @@ func _screen_at(point: Vector2) -> int:
 	return -1
 
 
+# ---- Resting on top of a window.
+
+## The stretches of window edges on this screen with enough room to lie down.
+func _find_perches() -> Array[Dictionary]:
+	var area := DisplayServer.screen_get_usable_rect(_screen)
+	var found: Array[Dictionary] = []
+	for perch in _hotkey.perches:
+		var left := maxi(perch.left, area.position.x) + 10
+		var right := mini(mini(perch.right, perch.window_right - PERCH_BUTTONS), area.end.x) - 10
+		var above: float = perch.top - area.position.y
+		if right - left < _size.x or above < _floor + LANDING_HEIGHT + 10.0 or area.end.y - perch.top < PERCH_LOWEST:
+			continue
+		var choice := perch.duplicate()
+		choice.first = left + _size.x / 2.0
+		choice.last = right - _size.x / 2.0
+		found.append(choice)
+	return found
+
+
+## Mostly a window that is not being used. Returns whether there is one.
+func _choose_perch() -> bool:
+	var found := _find_perches()
+	if not found or not _hotkey.can_watch():
+		return false
+	var quiet := found.filter(func(perch: Dictionary) -> bool: return not perch.in_use)
+	var choice: Dictionary = (quiet if quiet and randf() < 0.85 else found).pick_random()
+	var middle := randf_range(choice.first, choice.last)
+	_perch = {"window": choice.window, "left": choice.window_left, "right": choice.window_right, "top": choice.top,
+		"along": middle - choice.window_left}
+	var half := int(_size.x * 0.3)
+	_hotkey.follow(choice.window, int(_perch.along) - half, int(_perch.along) + half)
+	return true
+
+
+func _forget_perch() -> void:
+	if _perch:
+		_hotkey.unfollow()
+	_perch = {}
+	_on_perch = false
+
+
+## How high the edge is above the floor of this screen.
+func _perch_height() -> float:
+	return DisplayServer.screen_get_usable_rect(_screen).end.y - _perch.top
+
+
+func _perch_x() -> float:
+	return _perch.left + _perch.along - _size.x / 2.0
+
+
+func _is_over_perch() -> bool:
+	return absf(_perch_x() - _x) < 14.0 and absf(_altitude - _perch_height() - LANDING_HEIGHT * 0.9) < 6.0
+
+
+## Flies to above the spot, then down to it. Returns the speed, as _swoop does.
+func _approach_perch() -> float:
+	var ahead := (_perch_x() - _x) * _direction
+	var highest := DisplayServer.screen_get_usable_rect(_screen).size.y - _floor
+	_cruise_altitude = minf(_perch_height() + (LANDING_HEIGHT * 0.9 if absf(ahead) < 50.0 else 80.0), highest)
+	_wants_turn = ahead < -100.0
+	return clampf(ahead * 3.0, -90.0, _fly_speed())
+
+
+## Stays put on the window while it is moved about, unless it is yanked away.
+func _ride_along(delta: float) -> void:
+	_squash = move_toward(_squash, 0.0, delta * 2.5)
+	_angle = move_toward(_angle, 0.0, delta * 5.0)
+	var spot := Vector2(_perch.left + _perch.along, _perch.top)
+	_ride.append([_time, spot])
+	while _ride.size() > 2 and _time - _ride[0][0] > 0.12:
+		_ride.pop_front()
+	var screen := _screen_at(spot - Vector2(0, 5))
+	if screen >= 0:
+		_screen = screen
+	var area := DisplayServer.screen_get_usable_rect(_screen)
+	var is_off: bool = (screen < 0 or spot.y - area.position.y < _floor * 0.6 or _perch.along + _size.x * 0.25 > _perch.right - _perch.left
+		or _ride[0][1].distance_to(spot) > YANK * 0.12)
+	if is_off:
+		_slip()
+		return
+	# The landing is drawn from above, and drifts to the exact spot.
+	_x = lerpf(_x, _perch_x(), 1.0 - exp(-delta * 8.0)) if _clip == "land" else _perch_x()
+	_altitude = _perch_height()
+	if _clip == "land":
+		_altitude += _landing_from * smoothstep(0.4, 0.0, _progress)
+	get_window().position = Vector2i(roundi(_x - _margin), roundi(area.end.y - _floor - _altitude))
+
+
+## Nothing underneath any more: hang there for a moment, then fall.
+func _slip() -> void:
+	# Where Bramble last lay, not where the window went.
+	var was_lying := _clip == "dangle"
+	_forget_perch()
+	_start("thrown")
+	_begin("slip", 0.0 if was_lying else 0.15)
+	_voice.stop("snore")
+
+
+func _fall_off() -> void:
+	var art := NORMAL_SCALE * _menu.size_factor
+	var soles := DisplayServer.screen_get_usable_rect(_screen).end.y - _altitude
+	_begin("tumble")
+	_voice.play("yelp")
+	_middle = Vector2(_x + _size.x / 2.0 + PERCH_SHIFT.x * art * _direction, soles - 71.0 * art)
+	_speed = Vector2.ZERO
+	_spin = _direction * 5.0
+	_hits = 1  # straight down, without bouncing off anything
+	_follow_middle()
+
+
+func _on_window_moved(window: String, left: int, right: int, top: int) -> void:
+	if _perch and _perch.window == window:
+		_perch.left = left
+		_perch.right = right
+		_perch.top = top
+
+
+func _on_window_gone(window: String) -> void:
+	if not _perch or _perch.window != window:
+		return
+	if _on_perch:
+		_slip()
+	else:
+		_start("fly")
+
+
+## Something else is in front now, so go and find another place.
+func _on_window_covered(window: String) -> void:
+	if _perch and _perch.window == window and _state == "perch":
+		_start("fly")
+
+
 # ---- Picked up and thrown.
 
 ## A press that moves far enough becomes a drag.
@@ -851,6 +1044,7 @@ func _pick_up() -> void:
 		_hoard.away = false
 	_menu.hide()
 	_after = ""
+	_forget_perch()
 	_start("held")
 	_begin("pickup")
 	_voice.play("yelp")
@@ -1079,6 +1273,8 @@ func _next_state() -> String:
 			return "circle"
 		"circle":
 			return "sleep"
+		"perch":
+			return "fly"
 	return "idle"
 
 
@@ -1094,6 +1290,8 @@ func _pick_next(weights: Dictionary) -> String:
 		if activity == "visit" and _neighbour(-1) < 0 and _neighbour(1) < 0:
 			continue
 		if activity == "steal" and not _can_steal():
+			continue
+		if activity == "perch" and not _find_perches():
 			continue
 		possible[activity] = weights[activity]
 		total += weights[activity]
@@ -1133,10 +1331,16 @@ func _start(state: String) -> void:
 		_steal_left = CHASE_SECONDS
 		_steal_rest = STEAL_REST
 		_hotkey.watch(state == "steal" or _menu.visible)
+	if state == "perch" and not _choose_perch():
+		state = "fly"
+	elif state != "perch" and not _on_perch:
+		_forget_perch()
+	if state in ["walk", "idle"]:
+		_hotkey.look_for_perches()  # so that it is known by the time this ends
 	_state = state
 	var lasts: Vector2 = DURATIONS.get(state, Vector2.ZERO)
 	_state_left = randf_range(lasts.x, lasts.y)
-	if state in ["walk", "idle", "sleep"]:
+	if state in ["walk", "idle", "sleep", "perch"]:
 		_state_left *= PATIENCE[_menu.chaos]
 	if state == "fetch":
 		var edges := _free_edges()
@@ -1149,7 +1353,7 @@ func _start(state: String) -> void:
 	_wants_turn = state in ["walk", "fly"] and randf() < 0.3
 	if state in ["fly", "fetch", "go", "visit"]:
 		var area := DisplayServer.screen_get_usable_rect(_screen)
-		var highest := maxf(area.size.y - get_window().size.y, 0.0)
+		var highest := maxf(area.size.y - _size.y, 0.0)
 		_cruise_altitude = minf(randf_range(120.0, 400.0), highest)
 
 
@@ -1193,6 +1397,8 @@ func _show() -> void:
 		spot.x = _size.x - spot.x
 	_sprite.offset = -spot / _ratio
 	_sprite.position = spot + Vector2(_margin, -hop)
+	if animation in PERCHED:
+		_sprite.position += _perch_shift(mirrored)
 	_sprite.scale = Vector2(1.0 - _squash, 1.0 + _squash * 0.15) * _ratio
 	if animation == "splat":
 		_sprite.position = Vector2(_sprite.position.x, _size.y / 2.0) if _wall.x else Vector2(_margin + _size.x / 2.0, 1.0)
@@ -1213,7 +1419,7 @@ func _show() -> void:
 		var crown: Vector2 = _mouths["dazed"][picked[1]][2]
 		_stars.position = Vector2((_size.x - crown.x if mirrored else crown.x) + _margin, crown.y - 2.0)
 
-	var asleep := animation == "coiled" and _state == "sleep"
+	var asleep := (animation == "coiled" and _state == "sleep") or (animation == "dangle" and _state == "perch")
 	for i in _snores.size():
 		var rise := fposmod(_time * 0.4 + i / 3.0, 1.0)
 		var at := Vector2(0.3 - rise * 0.14, 0.52 - rise * 0.25) * _size
@@ -1224,6 +1430,11 @@ func _show() -> void:
 		_snores[i].visible = asleep
 
 	_set_shape(animation, mirrored)
+
+
+## From where a picture of resting on a window is drawn to where it belongs.
+func _perch_shift(mirrored: bool) -> Vector2:
+	return Vector2(PERCH_SHIFT.x if mirrored else -PERCH_SHIFT.x, PERCH_SHIFT.y) * NORMAL_SCALE * _menu.size_factor
 
 
 ## The click area. Windows also clips drawing to it, so it covers the whole
@@ -1238,7 +1449,10 @@ func _set_shape(animation: String, mirrored: bool) -> void:
 		var x := _size.x - point.x if mirrored else point.x
 		points.append(Vector2(x, point.y))
 		points.append(Vector2(x, point.y - HOP_HEIGHT))
-	if animation == "coiled":
+	if animation in PERCHED:
+		for i in points.size():
+			points[i] += _perch_shift(mirrored)
+	if animation in ["coiled", "dangle"]:
 		for corner: Vector2 in [Vector2(0.1, 0.2), Vector2(0.4, 0.2), Vector2(0.4, 0.62)]:
 			var x := 1.0 - corner.x if mirrored else corner.x
 			points.append(Vector2(x, corner.y) * _size)
@@ -1289,7 +1503,7 @@ func _click() -> void:
 	if _state == "thrown":
 		return
 	_voice.play("chirp")
-	if _state in ["potter", "circle", "sleep"]:
+	if _state in ["potter", "circle", "sleep", "perch"]:
 		_start("idle")
 	elif _clip in ["idle", "walk"]:
 		_hop = 0.4

@@ -13,10 +13,20 @@
 // helper of the first one prints "called". Told "startup ask", "startup on" or
 // "startup off", it prints whether Bramble starts with Windows.
 //
+// For resting on top of windows it only looks at where windows are, not at their titles
+// or contents. Told "perches", it prints "perch <window> <left> <right> <top> <in use>
+// <window's left> <window's right>" for each stretch of a top edge that can be seen, then
+// "perches". Told "follow <window> <from> <to>", it prints "at <window> <left> <right>
+// <top>" whenever that window moves, "covered <window>" when another one hides the edge
+// between those distances from its left side, and "gone <window>" when it is closed,
+// minimised or maximised, until told "unfollow".
+//
 // Build: helpers\build.ps1
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using Microsoft.Win32;
 
@@ -64,6 +74,61 @@ static class Hotkey
     [DllImport("user32.dll")]
     static extern bool IsWindow(IntPtr window);
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct Box
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    class Seen
+    {
+        public IntPtr Window;
+        public Box At;
+    }
+
+    delegate bool Visit(IntPtr window, IntPtr extra);
+
+    [DllImport("user32.dll")]
+    static extern bool EnumWindows(Visit visit, IntPtr extra);
+
+    [DllImport("user32.dll")]
+    static extern bool IsWindowVisible(IntPtr window);
+
+    [DllImport("user32.dll")]
+    static extern bool IsIconic(IntPtr window);
+
+    [DllImport("user32.dll")]
+    static extern bool IsZoomed(IntPtr window);
+
+    [DllImport("user32.dll")]
+    static extern int GetWindowTextLength(IntPtr window);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetClassName(IntPtr window, StringBuilder name, int size);
+
+    [DllImport("user32.dll")]
+    static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+
+    [DllImport("user32.dll")]
+    static extern int GetSystemMetrics(int what);
+
+    [DllImport("user32.dll")]
+    static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+
+    [DllImport("dwmapi.dll")]
+    static extern int DwmGetWindowAttribute(IntPtr window, int what, out Box value, int size);
+
+    [DllImport("dwmapi.dll")]
+    static extern int DwmGetWindowAttribute(IntPtr window, int what, out int value, int size);
+
+    static uint brambleId;
+    static readonly object Followed = new object();
+    static IntPtr follow;
+    static int followFrom, followTo;
+
     static void Say(string word)
     {
         lock (Voice)
@@ -85,6 +150,18 @@ static class Hotkey
                 case "rest": watching = false; break;
                 case "single": BeTheOnlyOne(); break;
                 case "startup": StartUp(parts[1]); break;
+                case "perches": ListPerches(); break;
+                case "follow":
+                    lock (Followed)
+                    {
+                        follow = new IntPtr(long.Parse(parts[1]));
+                        followFrom = int.Parse(parts[2]);
+                        followTo = int.Parse(parts[3]);
+                    }
+                    break;
+                case "unfollow":
+                    lock (Followed) follow = IntPtr.Zero;
+                    break;
                 case "hide":
                     var window = new IntPtr(long.Parse(parts[1]));
                     Begin(() => KeepOffTaskbar(window));
@@ -179,6 +256,145 @@ static class Hotkey
         }
     }
 
+    // The frame as it is drawn, without the invisible border that Windows adds, counted
+    // from the top left of all the screens together, as Godot does.
+    static bool Frame(IntPtr window, out Box box)
+    {
+        const int ExtendedFrame = 9, Left = 76, Top = 77;
+        if (DwmGetWindowAttribute(window, ExtendedFrame, out box, 16) != 0)
+            return false;
+        int x = GetSystemMetrics(Left), y = GetSystemMetrics(Top);
+        box.Left -= x; box.Right -= x; box.Top -= y; box.Bottom -= y;
+        return box.Right > box.Left && box.Bottom > box.Top;
+    }
+
+    static bool IsOnScreen(IntPtr window)
+    {
+        const int Cloaked = 14;
+        int cloaked;
+        return IsWindowVisible(window) && !IsIconic(window)
+            && !(DwmGetWindowAttribute(window, Cloaked, out cloaked, 4) == 0 && cloaked != 0);
+    }
+
+    // Every window that hides what is behind it, from front to back, except Bramble's.
+    static List<Seen> Windows()
+    {
+        const int ExtendedStyle = -20, ClickThrough = 0x20;
+        var seen = new List<Seen>();
+        EnumWindows((window, extra) =>
+        {
+            uint process;
+            GetWindowThreadProcessId(window, out process);
+            Box box;
+            if (process != brambleId && IsOnScreen(window) && (GetWindowLong(window, ExtendedStyle) & ClickThrough) == 0 && Frame(window, out box))
+                seen.Add(new Seen { Window = window, At = box });
+            return true;
+        }, IntPtr.Zero);
+        return seen;
+    }
+
+    static bool IsOrdinary(IntPtr window)
+    {
+        const int ExtendedStyle = -20, ToolWindow = 0x80;
+        if (IsZoomed(window) || GetWindowTextLength(window) == 0 || (GetWindowLong(window, ExtendedStyle) & ToolWindow) != 0)
+            return false;
+        var name = new StringBuilder(64);
+        GetClassName(window, name, name.Capacity);
+        string kind = name.ToString();
+        return kind != "Progman" && kind != "WorkerW" && kind != "Shell_TrayWnd";
+    }
+
+    // Whether a window in front reaches the strip along this height, where Bramble lies.
+    static bool Hides(Box front, int top)
+    {
+        return front.Top < top + 15 && front.Bottom > top - 40;
+    }
+
+    static void ListPerches()
+    {
+        List<Seen> seen = Windows();
+        IntPtr used = GetForegroundWindow();
+        for (int i = 0; i < seen.Count; i++)
+        {
+            if (!IsOrdinary(seen[i].Window))
+                continue;
+            Box at = seen[i].At;
+            var free = new List<int[]> { new[] { at.Left, at.Right } };
+            for (int j = 0; j < i; j++)
+            {
+                Box front = seen[j].At;
+                if (!Hides(front, at.Top))
+                    continue;
+                var left = new List<int[]>();
+                foreach (int[] part in free)
+                {
+                    if (Math.Min(part[1], front.Left) > part[0])
+                        left.Add(new[] { part[0], Math.Min(part[1], front.Left) });
+                    if (part[1] > Math.Max(part[0], front.Right))
+                        left.Add(new[] { Math.Max(part[0], front.Right), part[1] });
+                }
+                free = left;
+            }
+            foreach (int[] part in free)
+                if (part[1] - part[0] > 100)
+                    Say("perch " + seen[i].Window.ToInt64() + " " + part[0] + " " + part[1] + " " + at.Top + " "
+                        + (seen[i].Window == used ? 1 : 0) + " " + at.Left + " " + at.Right);
+        }
+        Say("perches");
+    }
+
+    static bool IsCovered(IntPtr window, Box at, int from, int to)
+    {
+        foreach (Seen other in Windows())
+        {
+            if (other.Window == window)
+                return false;
+            if (Hides(other.At, at.Top) && other.At.Left < at.Left + to && other.At.Right > at.Left + from)
+                return true;
+        }
+        return false;
+    }
+
+    static void Follow()
+    {
+        IntPtr last = IntPtr.Zero;
+        var was = new Box();
+        int covered = 0;
+        for (int turn = 0; ; turn++)
+        {
+            IntPtr window;
+            int from, to;
+            lock (Followed) { window = follow; from = followFrom; to = followTo; }
+            if (window == IntPtr.Zero)
+            {
+                last = window;
+                Thread.Sleep(50);
+                continue;
+            }
+            bool isNew = window != last;
+            if (isNew)
+                covered = 0;
+            last = window;
+            Box at = was;
+            if (!IsWindow(window) || !IsOnScreen(window) || IsZoomed(window) || !Frame(window, out at))
+            {
+                lock (Followed) if (follow == window) follow = IntPtr.Zero;
+                Say("gone " + window.ToInt64());
+                continue;
+            }
+            if (isNew || at.Left != was.Left || at.Right != was.Right || at.Top != was.Top)
+                Say("at " + window.ToInt64() + " " + at.Left + " " + at.Right + " " + at.Top);
+            was = at;
+            if (turn % 30 == 0)  // about four times a second; a passing menu does not count
+            {
+                covered = IsCovered(window, at, from, to) ? covered + 1 : 0;
+                if (covered == 5)
+                    Say("covered " + window.ToInt64());
+            }
+            Thread.Sleep(8);
+        }
+    }
+
     static void Begin(ThreadStart work)
     {
         var thread = new Thread(work);
@@ -192,6 +408,8 @@ static class Hotkey
         if (args.Length != 1 || !int.TryParse(args[0], out id))
             return 2;
 
+        SetProcessDpiAwarenessContext(new IntPtr(-4));  // real pixels, on every screen
+        brambleId = (uint)id;
         Process bramble;
         try
         {
@@ -202,6 +420,7 @@ static class Hotkey
         Begin(() => { bramble.WaitForExit(); Environment.Exit(0); });
         Begin(Listen);
         Begin(Watch);
+        Begin(Follow);
 
         if (!RegisterHotKey(IntPtr.Zero, 1, Control | Alt | NoRepeat, 'B'))
         {

@@ -9,6 +9,7 @@ const CUES := {
 	"flyturnback": [[0.01, "flap"], [0.5, "flap"]],
 	"fire": [[0.03, "inhale"], [0.36, "roar"]],
 	"coiled": [[0.75, "snore"]],  # as the back begins to rise
+	"dangle": [[0.95, "snore"]],
 }
 ## In decibels; quiet, as they play while someone is working.
 const VOLUMES := {

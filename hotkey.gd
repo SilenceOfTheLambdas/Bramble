@@ -11,6 +11,15 @@ signal second
 ## Somebody opened Bramble again.
 signal called
 signal startup_known(on: bool)
+## "perches" is up to date.
+signal perches_known
+## The window being followed is here now, or hidden behind another, or closed.
+signal window_moved(window: String, left: int, right: int, top: int)
+signal window_covered(window: String)
+signal window_gone(window: String)
+
+## Stretches of the top edges of windows that can be seen, as of the last look_for_perches().
+var perches: Array[Dictionary] = []
 
 ## Whether a mouse button is held or something is full screen. Only kept up to date
 ## between watch(true) and watch(false); otherwise it plays safe.
@@ -19,6 +28,7 @@ var busy := true
 var _pipe: FileAccess
 var _helper := 0
 var _heard := ""
+var _found: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -41,6 +51,19 @@ func watch(on: bool) -> void:
 	tell("watch" if on else "rest")
 
 
+func look_for_perches() -> void:
+	tell("perches")
+
+
+## Keeps an eye on a window, and on its top edge between these distances from its left.
+func follow(window: String, from: int, to: int) -> void:
+	tell("follow %s %d %d" % [window, from, to])
+
+
+func unfollow() -> void:
+	tell("unfollow")
+
+
 func tell(words: String) -> void:
 	if can_watch():
 		_pipe.store_string(words + "\n")
@@ -57,7 +80,7 @@ func _helper_path() -> String:
 func _process(_delta: float) -> void:
 	if not _pipe:
 		return
-	_heard += _pipe.get_buffer(64).get_string_from_ascii()
+	_heard += _pipe.get_buffer(1024).get_string_from_ascii()
 	while "\n" in _heard:
 		var word := _heard.get_slice("\n", 0).strip_edges()
 		_heard = _heard.substr(_heard.find("\n") + 1)
@@ -71,8 +94,27 @@ func _process(_delta: float) -> void:
 			called.emit()
 		elif word.begins_with("startup-"):
 			startup_known.emit(word == "startup-on")
+		elif word == "perches":
+			perches = _found
+			_found = []
+			perches_known.emit()
+		elif " " in word:
+			_hear_of_window(word.split(" "))
 		elif word:
 			settled.emit(word)
+
+
+func _hear_of_window(parts: PackedStringArray) -> void:
+	match parts[0]:
+		"perch":
+			_found.append({"window": parts[1], "left": parts[2].to_int(), "right": parts[3].to_int(), "top": parts[4].to_int(),
+				"in_use": parts[5] == "1", "window_left": parts[6].to_int(), "window_right": parts[7].to_int()})
+		"at":
+			window_moved.emit(parts[1], parts[2].to_int(), parts[3].to_int(), parts[4].to_int())
+		"covered":
+			window_covered.emit(parts[1])
+		"gone":
+			window_gone.emit(parts[1])
 
 
 func _exit_tree() -> void:

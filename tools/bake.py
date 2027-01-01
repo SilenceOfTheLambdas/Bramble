@@ -935,6 +935,11 @@ def show_bump(size):
     bump.scale = Vector((0.075, 0.075, 0.125)) * max(size, 0.02)
 
 
+# On top of a window the legs hang below the floor line, so these are drawn higher up and
+# further right. The app moves them back: PERCH_SHIFT in main.gd is this in pixels.
+PERCHED, PERCH_SHIFT = ("settledown", "dangle", "slip"), (0, 0.12, 0.34)
+
+
 def animation(name, count, pose_at, wing_at, yaw_at=lambda i: 0.0, shut=lambda i: False, tilt_at=None, jaw_at=None, hold_at=None, bump_at=None):
     if not wanted(name):
         return
@@ -950,6 +955,8 @@ def animation(name, count, pose_at, wing_at, yaw_at=lambda i: 0.0, shut=lambda i
             pitch, point, place = hold_at(i)
             rig.rotation_euler.x = math.radians(-pitch)
             rig.location = Vector(place) - rig.rotation_euler.to_matrix() @ Vector(point)
+        if name in PERCHED:
+            rig.location += Vector(PERCH_SHIFT)
         show_wings(wing_at(i))
         close_eyes(shut(i))
         show_bump(bump_at(i) if bump_at else 0.0)
@@ -1235,6 +1242,81 @@ animation("dazed", DAZED, grumpy,
           yaw_at=lambda i: along([(0, 26), (0.9, 26), (1, 0)], leap(i, DAZED)),
           shut=lambda i: leap(i, DAZED) < 0.2 or 0.28 < leap(i, DAZED) < 0.5,
           bump_at=lambda i: along([(0.05, 0), (0.15, 1.25), (0.2, 1), (0.84, 1), (0.98, 0)], leap(i, DAZED)))
+
+# ---- Resting on top of a window. The floor line is the window's top edge: the near
+# ---- front and back legs hang over it and the far ones stay on top.
+LEDGE_YAW = 20
+ON_TOP = -0.17  # how far the body sinks to lie on its belly
+DANGLE, SETTLEDOWN, SLIP = 32, 40, 36
+
+
+def hang(world, kind, side, swing=0.0):
+    upper, lower, end = (-12, 20, 42) if kind == "arm" else (-34, 26, 40)
+    limbs(world, kind, side, upper + swing, lower + swing * 1.5, end + swing * 1.8, 8)
+
+
+def limp(phase):
+    """Head, legs and tail tip all hanging over the front, swaying with each breath."""
+    t = phase * math.tau
+    sway, breath = 5 * math.sin(t), 0.006 * math.sin(t)
+    world = {}
+    for kind in ("arm", "leg"):
+        reach(world, kind, "R", (-0.12 if kind == "arm" else -0.09, 0.17 - breath))
+    hang(world, "arm", "L", 6 * math.sin(t))
+    hang(world, "leg", "L", 6 * math.sin(t - 0.7))
+    world["neck1"] = rot("Z", 22) @ rot("X", 74)
+    world["neck2"] = rot("Z", 26) @ rot("X", 96)
+    world["head"] = rot("Z", 18 + sway) @ rot("X", 82 + sway)
+    world["tail1"] = rot("Z", -14) @ rot("X", -4)
+    world["tail2"] = rot("Z", -30) @ rot("X", -14)
+    world["tail3"] = rot("Z", -34) @ rot("X", -62 + sway)
+    return posed(world, ON_TOP + breath)
+
+
+def ledge_wings(phase):
+    return opening(0.3 + 0.03 * math.sin(phase * math.tau))
+
+
+# Mostly asleep, with the odd peek.
+animation("dangle", DANGLE, lambda i: limp(i / DANGLE), lambda i: ledge_wings(i / DANGLE),
+          yaw_at=lambda i: LEDGE_YAW, shut=lambda i: not 20 <= i < 27)
+
+# Peer over the edge, think about it, lie down, let the legs over one at a time and go limp.
+ON_BELLY = lying(0.0)
+PEER = braced(-0.03, -0.07, 20, 40, 30)
+PEER[0].update({"neck1": rot("Z", 26) @ rot("X", 34), "neck2": rot("Z", 52) @ rot("X", 62), "head": rot("Z", 56) @ rot("X", 58)})
+ONE_LEG, BOTH_LEGS = blend(ON_BELLY, ON_BELLY, 0.0), blend(ON_BELLY, ON_BELLY, 0.0)
+ONE_LEG[0].update({n: limp(0.0)[0][n] for n in ("arm1.L", "arm2.L", "paw.L")})
+BOTH_LEGS[0].update({n: limp(0.0)[0][n] for n in ("arm1.L", "arm2.L", "paw.L", "leg1.L", "leg2.L", "foot.L")})
+animation("settledown", SETTLEDOWN,
+          lambda i: through([(0, stand), (0.16, PEER), (0.32, PEER), (0.47, ON_BELLY), (0.52, ON_BELLY), (0.63, ONE_LEG), (0.67, ONE_LEG),
+                             (0.78, BOTH_LEGS), (1, limp(0.0))], leap(i, SETTLEDOWN)),
+          lambda i: opening(along([(0, 0), (0.16, 0.25), (0.42, 0.2), (0.6, 0.05), (1, 0.3)], leap(i, SETTLEDOWN))),
+          yaw_at=lambda i: along([(0, 0), (0.2, LEDGE_YAW), (1, LEDGE_YAW)], leap(i, SETTLEDOWN)),
+          shut=lambda i: i in (11, 12) or leap(i, SETTLEDOWN) > 0.9)
+
+
+# The window goes: hang there, look down, look at the viewer, and only then fall.
+def midair(look, down):
+    world = {}
+    for kind, side, _ in OFFSETS:
+        hang(world, kind, side)
+    world["neck1"] = rot("Z", look * 0.15) @ rot("X", 12 + down * 0.2)
+    world["neck2"] = rot("Z", look * 0.5) @ rot("X", 18 + down * 0.5)
+    world["head"] = rot("Z", look) @ rot("X", down)
+    for i, name in enumerate(("tail1", "tail2", "tail3")):
+        world[name] = rot("X", (-6, -2, 10)[i])
+    return posed(world, ON_TOP)
+
+
+FALLING = (flailing(0.0)[0], ON_TOP, {})
+animation("slip", SLIP,
+          lambda i: through([(0, limp(0.0)), (0.14, midair(0, 0)), (0.3, midair(20, 62)), (0.44, midair(20, 62)), (0.56, midair(56, 6)),
+                             (0.84, midair(56, 6)), (1, FALLING)], leap(i, SLIP)),
+          lambda i: opening(along([(0, 0.3), (0.14, 0.14), (0.84, 0.14), (1, 0.45)], leap(i, SLIP))),
+          yaw_at=lambda i: LEDGE_YAW * (1 - ease((leap(i, SLIP) - 0.8) / 0.2)),
+          shut=lambda i: leap(i, SLIP) < 0.1 or i in (23, 24),
+          jaw_at=lambda i: along([(0, 0), (0.84, 0), (1, 20)], leap(i, SLIP)))
 
 # ---- Curling up to sleep: the posed dragon is bent round into a ring. ----------
 CURVE = 3.5  # radians of bend per unit of length when fully curled
