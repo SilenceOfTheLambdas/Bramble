@@ -10,6 +10,8 @@ const CUES := {
 	"fire": [[0.03, "inhale"], [0.36, "roar"]],
 	"coiled": [[0.75, "snore"]],  # as the back begins to rise
 	"dangle": [[0.95, "snore"]],
+	"spring": [[0.08, "chirp"]],
+	"fumble": [[0.08, "chirp"], [0.57, "bonk"]],
 }
 ## In decibels; quiet, as they play while someone is working.
 const VOLUMES := {

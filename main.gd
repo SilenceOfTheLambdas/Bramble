@@ -105,6 +105,35 @@ const STILL := ["idle", "coiled", "dangle", "view"]
 ## How far the flames carry, where the mark they leave goes.
 const FLAME_REACH := 78.0
 
+## Pouncing on a pointer left lying near Bramble. For each level of chaos: the chance each
+## time it comes to rest, and the seconds between pounces. The pointer itself never moves.
+const POUNCE_CHANCE := [0.0, 0.25, 0.85]
+const POUNCE_REST := [INF, 90.0, 25.0]
+const STILL_BEFORE_POUNCE := 1.2
+## How often he overdoes it, and how far the pointer must dodge, in pixels, to make him.
+const FUMBLE_CHANCE := 0.25
+const DODGE := 30.0
+const POUNCES := ["stalk", "spring", "fumble"]
+## These pictures are drawn this far back from where the others are, in rendered pixels.
+const POUNCE_BACK := 24.7
+## His front paws land this far ahead of his middle, and this far below the pointer.
+const PAWS := Vector2(79.0, 30.0)
+## Where he is through each clip: [time, share of the way there, height of the arc in
+## rendered pixels, share of the pointer's height]. Times are those in tools/bake.py.
+const POUNCE_PATHS := {
+	"stalk": [[0.0, 0.0, 0.0, 0.0], [0.1, 0.0, 0.0, 0.0], [0.36, 0.22, 0.0, 0.0], [0.54, 0.22, 0.0, 0.0]],
+	"spring": [[0.54, 0.22, 0.0, 0.0], [0.57, 0.22, 0.0, 0.0], [0.64, 0.75, 62.0, 0.75], [0.7, 1.0, 0.0, 1.0],
+		[0.87, 1.0, 0.0, 1.0], [0.93, 0.5, 55.0, 0.5], [1.0, 0.0, 0.0, 0.0]],
+	"fumble": [[0.32, 0.22, 0.0, 0.0], [0.39, 0.22, 0.0, 0.0], [0.48, 0.55, 75.0, 0.6], [0.58, 0.95, 80.0, 1.0],
+		[0.7, 1.35, 0.0, 0.0], [0.9, 1.35, 0.0, 0.0], [0.96, 0.6, 40.0, 0.0], [1.0, 0.0, 0.0, 0.0]],
+}
+## Squashed and stretched for a moment: [time, width, height].
+const SQUASHES := {
+	"spring": [[0.57, 1.06, 0.93], [0.61, 0.93, 1.08], [0.7, 1.1, 0.9]],
+	"fumble": [[0.37, 1.07, 0.92], [0.42, 0.93, 1.09], [0.71, 1.12, 0.86]],
+}
+const LANDINGS := {"spring": 0.7, "fumble": 0.7}
+
 ## Stroking: the pointer going back and forth over Bramble with no button down. It takes this
 ## many changes of direction to begin, each after this much travel, and stops this long after
 ## the last one.
@@ -133,6 +162,7 @@ const MOVES := {
 	"plonk": 2.0, "peek": 2.8, "laugh": 3.2, "fright": 3.0, "cheer": 2.6,
 	"cue": 0.8, "bopdown": 1.1, "spinup": 0.6, "cowon": 0.5,
 	"peton": 0.4, "rollon": 0.9,
+	"stalk": 2.8, "spring": 1.7, "fumble": 2.4,
 }
 
 ## How many seconds each activity lasts (shortest, longest).
@@ -154,6 +184,7 @@ const DURATIONS := {
 	"view": Vector2(120, 300),
 	"dance": Vector2(20, 40),
 	"pet": Vector2(600, 600),  # lasts as long as the stroking
+	"pounce": Vector2(0, 0),
 }
 
 ## What Bramble likes to do after walking or idling, for each level of chaos.
@@ -281,6 +312,17 @@ var _treat_rest := 0.0
 var _sulk := 0.0
 var _purr_rest := 0.0
 var _huffing := false
+var _dust := preload("res://dust.gd").new()
+## Where the pointer last came to rest, for how long, and whether that chance has been taken.
+var _rest_spot := Vector2i.ZERO
+var _rested := 0.0
+var _pounce_rest := 20.0
+## A pounce under way: where it started from, where it aims, how high, and at what.
+var _pounce_home := 0.0
+var _pounce_goal := 0.0
+var _pounce_height := 0.0
+var _prey := Vector2i.ZERO
+var _last_pounce_time := 0.0
 var _time := 0.0
 var _hop := 0.0
 var _x := 0.0
@@ -310,6 +352,7 @@ func _ready() -> void:
 	_add_snores()
 	add_child(_stars)
 	add_child(_hearts)
+	add_child(_dust)
 	_hearts.visible = false
 
 	# "--snapshot <file> <progress> <clip>" saves one frame and quits.
@@ -442,6 +485,7 @@ func _resize() -> void:
 	_voice.pitch = 1.0 / sqrt(_menu.size_factor)
 	_flames.scale = Vector2.ONE * _ratio
 	_stars.scale = Vector2.ONE * art
+	_dust.scale = Vector2.ONE * art
 	_flames.put_out()
 	_shape_key = ""
 	# Legs that hang over the edge of a window need more room below.
@@ -480,6 +524,7 @@ func _process(delta: float) -> void:
 	_dance_rest = maxf(_dance_rest - delta, 0.0)
 	_notice_drag()
 	_mind_petting(delta)
+	_mind_pounce(delta)
 	_mind_video()
 	var clip := _clip
 	var before := _progress
@@ -590,6 +635,108 @@ func _mind_petting(delta: float) -> void:
 		_start("idle")
 
 
+## Notices a pointer lying still within reach, and now and then goes for it.
+func _mind_pounce(delta: float) -> void:
+	_pounce_rest = maxf(_pounce_rest - delta, 0.0)
+	var pointer := _pointer()
+	if Vector2(pointer - _rest_spot).length() > 3.0:
+		_rest_spot = pointer
+		_rested = 0.0
+		return
+	var before := _rested
+	_rested += delta
+	if before >= STILL_BEFORE_POUNCE or _rested < STILL_BEFORE_POUNCE:
+		return  # one chance each time it comes to rest
+	if _state not in ["walk", "idle"] or _clip not in ["idle", "walk"] or _altitude > 0.0 or _on_perch or _loot:
+		return
+	if _pounce_rest > 0.0 or _menu.visible or _pressed or not _hotkey.can_watch() or not _is_prey(pointer):
+		return
+	if randf() < POUNCE_CHANCE[_menu.chaos]:
+		_prey = pointer
+		_start("pounce")  # the helper now says whether a button is held or something is full screen
+
+
+## Whether the pointer is low enough, neither too close nor too far, with room to land.
+func _is_prey(pointer: Vector2i) -> bool:
+	var area := DisplayServer.screen_get_usable_rect(_screen)
+	var height := area.end.y - pointer.y
+	var away := absf(pointer.x - (_x + _size.x / 2.0))
+	if not area.has_point(pointer) or height > _size.y * 0.8:
+		return false
+	var side := signf(pointer.x - (_x + _size.x / 2.0))
+	var goal := _goal_for(pointer, side)
+	return away > _size.x * 0.55 and away < _size.x * 1.6 and goal >= area.position.x and goal <= area.end.x - _size.x
+
+
+## Where his window goes for his paws to land on the pointer.
+func _goal_for(pointer: Vector2i, facing: float) -> float:
+	return pointer.x - _size.x / 2.0 - facing * PAWS.x * NORMAL_SCALE * _menu.size_factor
+
+
+func _is_behind(pointer: Vector2i) -> bool:
+	return (pointer.x - (_x + _size.x / 2.0)) * _direction < 0.0
+
+
+## From standing and facing it, the start of the creep.
+func _begin_stalk() -> void:
+	var pointer := _pointer()
+	if not _is_prey(pointer):
+		_start("idle")
+		_begin("idle")
+		return
+	var area := DisplayServer.screen_get_usable_rect(_screen)
+	var art: float = NORMAL_SCALE * _menu.size_factor
+	_prey = pointer
+	_pounce_home = _x
+	_pounce_goal = _goal_for(pointer, _direction)
+	_pounce_height = clampf(area.end.y - pointer.y - PAWS.y * art, 0.0, 200.0 * art)
+	_begin("stalk")
+
+
+## The time in tools/bake.py that a pounce clip is at.
+func _pounce_time(clip: String, progress: float) -> float:
+	if clip == "spring":
+		return lerpf(0.54, 1.0, progress)
+	if clip == "fumble":
+		return lerpf(0.32, 1.0, progress)
+	var i: float = progress * (_counts["stalk"] - 1)
+	return 0.36 * i / 23.0 if i <= 23.0 else 0.36 + 0.18 * (i - 23.0) / (_counts["stalk"] - 24)
+
+
+## Moves the window through a pounce.
+func _pounce_along() -> void:
+	var area := DisplayServer.screen_get_usable_rect(_screen)
+	var t := _pounce_time(_clip, _progress)
+	var keys: Array = POUNCE_PATHS[_clip]
+	var at: Array = keys[-1]
+	for i in range(1, keys.size()):
+		var a: Array = keys[i - 1]
+		var b: Array = keys[i]
+		if t <= b[0]:
+			var u := clampf((t - a[0]) / (b[0] - a[0]), 0.0, 1.0)
+			var high: float = b[2] + b[3]
+			var rising: bool = high > a[2] + a[3]
+			var lift := 1.0 - (1.0 - u) * (1.0 - u) if rising else u * u
+			at = [t, lerpf(a[1], b[1], smoothstep(0.0, 1.0, u)), lerpf(a[2], b[2], lift), lerpf(a[3], b[3], lift)]
+			break
+	_x = clampf(_pounce_home + (_pounce_goal - _pounce_home) * at[1], area.position.x, area.end.x - _size.x)
+	_altitude = at[2] * NORMAL_SCALE * _menu.size_factor + at[3] * _pounce_height
+	_place_window(Vector2i(roundi(_x - _margin), roundi(area.end.y - _floor - _altitude)))
+
+
+## How far a pounce picture is drawn to bring it into line with the rest.
+func _pounce_shift(mirrored: bool) -> Vector2:
+	return Vector2((1.0 if mirrored else -1.0) * POUNCE_BACK * NORMAL_SCALE * _menu.size_factor, 0.0)
+
+
+func _squashed(clip: String, t: float) -> Vector2:
+	for squash: Array in SQUASHES.get(clip, []):
+		var off: float = absf(t - squash[0]) / 0.035
+		if off < 1.0:
+			return Vector2.ONE.lerp(Vector2(squash[1], squash[2]), 1.0 - off * off)
+	return Vector2.ONE
+
+
 ## Moving the window is slow, even to where it already is.
 func _place_window(at: Vector2i) -> void:
 	if at != get_window().position:
@@ -696,6 +843,10 @@ func _play(delta: float) -> void:
 			pace = -1.0
 		elif _clip == "rollon" and not (_state == "pet" and _treating):
 			pace = -1.3  # back onto his feet
+		elif _clip == "stalk" and _state != "pounce":
+			pace = -2.5  # thinks better of it
+		elif _clip in ["spring", "fumble"] and _state != "pounce":
+			pace = 1.8
 		elif _clip == "circle" and _state not in ["circle", "sleep"]:
 			pace = 2.0  # woken while circling: hurry round
 		if _rushing():
@@ -713,7 +864,7 @@ func _play(delta: float) -> void:
 		pace = RUSH_FLAPS
 	elif _clip == "view" and _state != "view":
 		pace = 3.0  # get to where the pictures match
-	elif _clip == "idle" and _state == "pet":
+	elif _clip == "idle" and _state in ["pet", "pounce"]:
 		pace = 5.0  # get to where the pictures match
 	elif _clip in ["pet", "roll"] and _state != "pet":
 		pace = 2.5
@@ -788,6 +939,11 @@ func _leave_standing() -> void:
 			_begin("takeoff")
 		return
 	match _state:
+		"pounce":
+			if _is_behind(_pointer()):
+				_begin("setoff")
+			else:
+				_begin_stalk()
 		"pet":
 			_begin("peton")
 		"fly":
@@ -832,6 +988,8 @@ func _step_taken(phase: float) -> void:
 			_start(_then)
 		else:
 			_wants_turn = ahead < -NEAR or absf(ahead) <= NEAR
+	if _state == "pounce":  # turn round to it first, then stop
+		_wants_turn = _is_behind(_pointer())
 	# Mirrored pictures swap the near and far legs, which puts them half a cycle out.
 	if phase == (0.0 if _direction < 0 else 0.5):
 		if _wants_turn:
@@ -840,6 +998,8 @@ func _step_taken(phase: float) -> void:
 		if _state == "circle":
 			_begin("circle")
 			return
+	if _state == "pounce" and _wants_turn:
+		return  # walk on until the step it turns on
 	var too_far := _state == "go" and absf(_target_x - _x) > FAR
 	if too_far or _state not in ["walk", "potter", "circle", "go"]:
 		_begin("halthalf" if phase == 0.5 else "halt")
@@ -857,7 +1017,7 @@ func _finish(at_end: bool) -> void:
 			_begin("fly")
 		"turn", "turnback":
 			_begin("walk", phase)
-			if _state == "go":
+			if _state in ["go", "pounce"]:
 				_step_taken(phase)
 		"circle":
 			if _state == "circle":
@@ -899,6 +1059,20 @@ func _finish(at_end: bool) -> void:
 				_begin("cow")
 			else:
 				_next_dance_step(0)
+		"stalk":
+			# A button held down or a full screen calls it off. A pointer that has moved
+			# makes him go for where it was, and miss.
+			if _state == "pounce" and at_end and not _hotkey.busy:
+				var dodged := Vector2(_pointer() - _prey).length() > DODGE
+				_begin("fumble" if dodged or randf() < FUMBLE_CHANCE else "spring")
+			else:
+				if _state == "pounce":
+					_start("idle")
+				_leave_standing()
+		"spring", "fumble":
+			if _state == "pounce":
+				_start("idle")
+			_leave_standing()
 		"peton":
 			if at_end:
 				_begin("pet")
@@ -937,6 +1111,12 @@ func _move(delta: float) -> void:
 		return
 	_angle = move_toward(_angle, 0.0, delta * 5.0)
 	_squash = move_toward(_squash, 0.0, delta * 2.5)
+	if _clip in POUNCES:
+		# A click while he has it pinned sends him off it at once.
+		if _clip == "spring" and _hotkey.busy and _pounce_time(_clip, _progress) > 0.7 and _pounce_time(_clip, _progress) < 0.87:
+			_progress = inverse_lerp(0.54, 1.0, 0.87)
+		_pounce_along()
+		return
 	var area := DisplayServer.screen_get_usable_rect(_screen)
 	var window := get_window()
 	var speed := 0.0
@@ -1809,6 +1989,11 @@ func _start(state: String) -> void:
 		state = "fly"
 	elif state != "perch" and not _on_perch:
 		_forget_perch()
+	if state == "pounce":
+		_hotkey.watch(true)
+	elif _state == "pounce":
+		_hotkey.watch(state == "steal" or _menu.visible)
+		_pounce_rest = POUNCE_REST[_menu.chaos]
 	if state in ["walk", "idle"]:
 		_hotkey.look_for_perches()  # so that it is known by the time this ends
 	if state == "dance" and _state != "dance":
@@ -1882,6 +2067,17 @@ func _show() -> void:
 		_sprite.position = Vector2(_sprite.position.x, _size.y / 2.0) if _wall.x else Vector2(_margin + _size.x / 2.0, 1.0)
 	elif _squash:  # squashed downwards, by landing
 		_sprite.scale = Vector2(1.0 + _squash * 0.3, 1.0 - _squash) * _ratio
+	if animation in POUNCES:
+		var t := _pounce_time(animation, _progress)
+		_sprite.position += _pounce_shift(mirrored)
+		_sprite.scale = _squashed(animation, t) * _ratio
+		var lands: float = LANDINGS.get(animation, 2.0)
+		if t >= lands and _last_pounce_time < lands and _altitude < 5.0:
+			_dust.position = _sprite.position - _pounce_shift(mirrored)
+			_dust.puff()
+		_last_pounce_time = t
+	else:
+		_last_pounce_time = 0.0
 	var angle := _held_angle() if _state == "held" else _angle
 	_sprite.rotation = angle
 
@@ -1892,10 +2088,13 @@ func _show() -> void:
 		_loot_sprite.position = _sprite.position + ((_mouth()[0] - spot - Vector2(_margin, 0)) * _sprite.scale / _ratio).rotated(angle) + Vector2(0, 5.0)
 		_loot_sprite.rotation = sin(_time * 6.0) * 0.2
 
-	_stars.visible = animation == "dazed" and _progress > 0.05 and _progress < 0.34
+	var dizzy := animation == "fumble" and _pounce_time(animation, _progress) > 0.75 and _pounce_time(animation, _progress) < 0.9
+	_stars.visible = (animation == "dazed" and _progress > 0.05 and _progress < 0.34) or dizzy
 	if _stars.visible:
-		var crown: Vector2 = _mouths["dazed"][picked[1]][2]
+		var crown: Vector2 = _mouths[animation][picked[1]][2]
 		_stars.position = Vector2((_size.x - crown.x if mirrored else crown.x) + _margin, crown.y - 2.0)
+		if dizzy:
+			_stars.position += _pounce_shift(mirrored)
 
 	_hearts.visible = _stroked
 	if _stroked:
@@ -1941,6 +2140,10 @@ func _set_shape(animation: String, mirrored: bool) -> void:
 	if animation in PERCHED:
 		for i in points.size():
 			points[i] += _perch_shift(mirrored)
+	if animation in POUNCES:  # shifted like the picture, with room for squashing it
+		var foot := Vector2(_size.x / 2.0, _floor)
+		for i in points.size():
+			points[i] = foot + (points[i] - foot) * Vector2(1.17, 1.1) + _pounce_shift(mirrored)
 	if animation in ["coiled", "dangle"]:
 		for corner: Vector2 in [Vector2(0.1, 0.2), Vector2(0.4, 0.2), Vector2(0.4, 0.62)]:
 			var x := 1.0 - corner.x if mirrored else corner.x
@@ -1995,7 +2198,10 @@ func _click() -> void:
 	if _state == "thrown":
 		return
 	_voice.play("chirp")
-	if _state in ["potter", "circle", "sleep", "perch", "view", "dance", "pet"]:
+	if _state == "pounce":
+		if _clip not in ["spring", "fumble"]:
+			_start("idle")
+	elif _state in ["potter", "circle", "sleep", "perch", "view", "dance", "pet"]:
 		_start("idle")
 	elif _clip in ["idle", "walk"]:
 		_hop = 0.4

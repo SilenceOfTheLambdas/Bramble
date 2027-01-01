@@ -244,17 +244,19 @@ def bone(name, head, tail, parent, thickness):
 
 # Points were read off orthographic renders of the model.
 bone("spine", (0, -0.07, -0.24), (0, -0.44, -0.2), None, 0.17)
+# Part way along the back, so that the rear can wiggle while the chest stays still.
+bone("hips", (0, -0.27, -0.22), (0, -0.07, -0.24), "spine", 0.15)
 bone("neck1", (0, -0.44, -0.2), (0, -0.50, 0.06), "spine", 0.10)
 bone("neck2", (0, -0.50, 0.06), (0, -0.57, 0.24), "neck1", 0.09)
 bone("head", (0, -0.57, 0.24), (0, -0.86, 0.32), "neck2", 0.15)
-bone("tail1", (0, -0.07, -0.25), (0, 0.22, -0.33), "spine", 0.12)
+bone("tail1", (0, -0.07, -0.25), (0, 0.22, -0.33), "hips", 0.12)
 bone("tail2", (0, 0.22, -0.33), (0, 0.52, -0.43), "tail1", 0.07)
 bone("tail3", (0, 0.52, -0.43), (0, 0.92, -0.30), "tail2", 0.05)
 for side, s in (("L", 1), ("R", -1)):
     bone("arm1." + side, (0.17 * s, -0.46, -0.24), (0.19 * s, -0.41, -0.43), "spine", 0.08)
     bone("arm2." + side, (0.19 * s, -0.41, -0.43), (0.19 * s, -0.47, -0.60), "arm1." + side, 0.06)
     bone("paw." + side, (0.19 * s, -0.47, -0.60), (0.19 * s, -0.57, -0.66), "arm2." + side, 0.06)
-    bone("leg1." + side, (0.14 * s, -0.07, -0.27), (0.17 * s, 0.05, -0.44), "spine", 0.10)
+    bone("leg1." + side, (0.14 * s, -0.07, -0.27), (0.17 * s, 0.05, -0.44), "hips", 0.10)
     bone("leg2." + side, (0.17 * s, 0.05, -0.44), (0.17 * s, -0.03, -0.59), "leg1." + side, 0.06)
     bone("foot." + side, (0.17 * s, -0.03, -0.59), (0.17 * s, -0.11, -0.66), "leg2." + side, 0.06)
     bone("wing1." + side, (0.09 * s, -0.31, -0.08), (0.15 * s, -0.07, 0.16), "spine", 0.04)
@@ -333,6 +335,13 @@ def skin(scene, body):
             smoothed.append(mixed)
         weights = smoothed
 
+    # Behind the middle of the back the skin follows the hips; the chest never does.
+    for vertex, own in zip(body.data.vertices, weights):
+        back = max(0.0, min(1.0, (vertex.co.y + 0.34) / 0.22))
+        share = own.get("spine", 0.0) * back * back * (3 - 2 * back)
+        if share:
+            own["hips"] = own.get("hips", 0.0) + share
+            own["spine"] -= share
     groups = {n: body.vertex_groups.new(name=n) for n in bones}
     for i, own in enumerate(weights):
         for n, w in own.items():
@@ -1651,6 +1660,154 @@ animation("rollon", N_ROLLON, dropping,
           jaw_at=lambda i: 12 * going_over(at(i, N_ROLLON)), shut=lambda i: True)
 animation("roll", N_ROLL, lambda i: on_back(i / N_ROLL, 1.0), lambda i: (lambda side: folding_wing(side, 1.0)),
           yaw_at=lambda i: 25, tilt_at=lambda i: rolled_by(1.0), jaw_at=lambda i: 12.0, shut=lambda i: True)
+
+
+# ---- Pouncing on the pointer: stalk and wiggle, then either spring onto it or overshoot
+# ---- and somersault. The app moves the window; these are the poses. Times run from 0 to 1
+# ---- through the whole of a pounce, and each clip covers part of it.
+POUNCE_BACK = 0.13  # drawn this far back in the picture, so that no head is cut off
+
+
+def pounce_crouch(chin=0.0, low=-0.16, arm=0.17, leg=0.02):
+    world = {}
+    for kind, side, _ in OFFSETS:
+        reach(world, kind, side, (-0.12, arm) if kind == "arm" else (-0.02, leg))
+    world["neck1"], world["neck2"], world["head"] = rot("X", 30 + chin), rot("X", 18 + chin), rot("X", -12)
+    for j, name in enumerate(("tail1", "tail2", "tail3")):
+        world[name] = rot("X", (30, 44, 60)[j])
+    return posed(world, low)
+
+
+def pounce_air(arm=-78, leg=64, neck=16):
+    world = {}
+    for kind, side, _ in OFFSETS:
+        limbs(world, kind, side, *((arm, arm * 0.85, arm * 0.6) if kind == "arm" else (leg, leg, leg * 1.2)), 5)
+    world["neck1"], world["neck2"], world["head"] = rot("X", neck), rot("X", neck), rot("X", -neck * 0.4)
+    for j, name in enumerate(("tail1", "tail2", "tail3")):
+        world[name] = rot("X", (-14, -12, -4)[j])
+    return posed(world, 0.05)
+
+
+def pounce_ball():
+    """Curled up tight, for rolling."""
+    world = {}
+    for kind, side, _ in OFFSETS:
+        limbs(world, kind, side, *((-40, 20, 40) if kind == "arm" else (-55, 25, 10)), 4)
+    world["neck1"], world["neck2"], world["head"] = rot("X", 62), rot("X", 112), rot("X", 140)
+    for j, name in enumerate(("tail1", "tail2", "tail3")):
+        world[name] = rot("X", (-40, -95, -150)[j])
+    return posed(world, 0.0)
+
+
+def wiggling(pose, swing, lag):
+    """The hips and tail swing; the chest, head and front paws stay put."""
+    total, lift, grow = pose
+    world, grow = dict(total), dict(grow)
+    turn = rot("Z", swing) @ rot("X", -5 * min(1.0, abs(swing) / 27)) @ rot("Y", swing * 0.4)
+    world["hips"] = turn @ total["hips"]
+    for side in "LR":
+        hip = bones["leg1." + side][0] - bones["hips"][0]
+        moved = turn @ hip - hip
+        lean = math.degrees(math.asin(max(-0.9, min(0.9, moved.x / 0.39))))
+        for name in ("leg1.", "leg2."):  # lean the leg so that the foot stays where it was
+            world[name + side] = rot("Y", lean) @ total[name + side]
+        grow["leg1." + side] = (Vector((0, -moved.y * 0.6, -moved.z)), 1.0)
+    for j, name in enumerate(("tail1", "tail2", "tail3")):
+        world[name] = rot("Z", swing * (0.9 + 0.45 * j) + lag * (10 + 14 * j)) @ total[name]
+    return world, lift, grow
+
+
+def swings(t, begin, end, count):
+    if not begin < t < end:
+        return 0.0
+    u = (t - begin) / (end - begin)
+    return math.sin(u * math.tau * count) * min(1.0, u * 4, (1 - u) * 4)
+
+
+def pounce(name, count, time_of, poses, fold, pitch, up, yaw, flare=((0, 0), (1, 0)), jaw=((0, 0), (1, 0)),
+           shut=(), seat=((0, 0), (1, 0)), back=((0, 0), (1, 0)), post=None, middle=None):
+    def value(keys, i):
+        return along(list(keys), time_of(i))
+
+    def pose(i):
+        mixed = through(poses, time_of(i))
+        return post(time_of(i), mixed) if post else mixed
+
+    def wing(i):
+        folded = value(fold, i)
+        if folded > 0.001:
+            return lambda side: folding_wing(side, folded)
+        if value(seat, i) > 0.001:
+            return standing(SIT * value(seat, i))
+        return opening(value(flare, i))
+
+    def hold(i):
+        sat = value(seat, i)
+        if middle and sat <= 0.001:  # rolling: turn about the middle of the body
+            return value(pitch, i), middle, Vector(middle) + Vector((0, POUNCE_BACK + value(back, i), value(up, i)))
+        tipped, point, place = seat_from(sat, value(up, i))
+        return tipped + value(pitch, i), point, Vector(place) + Vector((0, POUNCE_BACK + value(back, i), 0))
+
+    animation(name, count, pose, wing, yaw_at=lambda i: value(yaw, i), hold_at=hold, jaw_at=lambda i: value(jaw, i),
+              shut=lambda i: any(a < time_of(i) < b for a, b in shut))
+
+
+# Stalking: slinks forward flat to the floor, then wiggles, turned towards the front.
+N_STALK, N_SPRING, N_FUMBLE = 51, 30, 43
+
+
+def stalk_time(i):
+    return 0.36 * i / 23 if i <= 23 else 0.36 + 0.18 * (i - 23) / (N_STALK - 24)
+
+
+def creeping(step):
+    return blend(pounce_crouch(2), walk(step), 0.3)
+
+
+def stalk_wiggle(t, pose):
+    swing = swings(t, 0.37, 0.54, 3)
+    lag = math.cos((t - 0.37) / 0.17 * math.tau * 3) if 0.37 < t < 0.54 else 0.0
+    return wiggling(pose, 27 * swing, -lag * min(1.0, abs(swing) * 3))
+
+
+pounce("stalk", N_STALK, stalk_time,
+       [(0, stand), (0.1, pounce_crouch(4)), (0.16, creeping(0.0)), (0.21, creeping(0.25)), (0.26, creeping(0.5)),
+        (0.31, creeping(0.75)), (0.36, pounce_crouch()), (1, pounce_crouch())],
+       fold=[(0, 0), (0.12, 0.93), (1, 0.93)], pitch=[(0, 0), (0.1, -10), (0.36, -10), (0.4, -14), (1, -14)],
+       up=[(0, 0), (0.1, 0.05), (1, 0.05)], yaw=[(0, 0), (0.33, 0), (0.4, 38), (1, 38)], post=stalk_wiggle)
+# Springing: onto the pointer, pins it, grins and hops back.
+pounce("spring", N_SPRING, lambda i: 0.54 + 0.46 * i / (N_SPRING - 1),
+       [(0.54, pounce_crouch()), (0.57, pounce_crouch(6, -0.19, 0.19, 0.04)), (0.63, pounce_air()), (0.68, pounce_air(-60, 20, 30)),
+        (0.72, pounce_crouch(24, -0.09, 0.12, 0.0)), (0.77, pounce_crouch(14, -0.09, 0.12, 0.0)),
+        (0.86, pounce_crouch(14, -0.09, 0.12, 0.0)), (0.92, pounce_air(-24, 18, -6)), (1, stand)],
+       fold=[(0, 0.93), (0.55, 0.93), (0.61, 0), (1, 0)], flare=[(0, 0), (0.56, 0), (0.63, 0.75), (0.74, 0.1), (0.8, 0), (1, 0)],
+       pitch=[(0.54, -14), (0.57, -15), (0.61, 20), (0.68, -12), (0.73, -6), (0.86, -6), (0.92, 8), (1, 0)],
+       up=[(0.54, 0.05), (0.57, 0.05), (0.62, 0), (0.72, 0.05), (0.86, 0.05), (1, 0)],
+       yaw=[(0.54, 38), (0.59, 0), (0.72, 0), (0.78, 26), (0.86, 26), (0.93, 0), (1, 0)],
+       jaw=[(0, 0), (0.74, 0), (0.79, 14), (0.86, 14), (0.93, 0), (1, 0)])
+
+
+# Fumbling: too much leap, head over heels, and ends up sitting and dizzy.
+def dizzy(t, pose):
+    shake = swings(t, 0.76, 0.9, 3)
+    world = dict(pose[0])
+    world["neck2"] = rot("Y", 20 * shake) @ world["neck2"]
+    world["head"] = rot("Y", 42 * shake) @ world["head"]
+    return world, pose[1], pose[2]
+
+
+sat_down = sit(0, 10, 0, 0)
+pounce("fumble", N_FUMBLE, lambda i: 0.32 + 0.68 * i / (N_FUMBLE - 1),
+       [(0.32, pounce_crouch()), (0.37, pounce_crouch(6, -0.19, 0.19, 0.04)), (0.44, pounce_air()), (0.52, pounce_ball()),
+        (0.68, pounce_ball()), (0.73, sat_down), (0.88, sat_down), (0.94, legs(0.0, -0.05, 10)), (1, stand)],
+       fold=[(0.32, 0.93), (0.36, 0.93), (0.41, 0), (0.46, 0), (0.52, 1), (0.67, 1), (0.73, 0), (1, 0)],
+       flare=[(0, 0), (0.36, 0), (0.44, 0.9), (0.5, 0), (1, 0)],
+       pitch=[(0.32, -14), (0.37, -15), (0.43, 20), (0.48, -20), (0.7, -360), (1, -360)],
+       up=[(0.32, 0.05), (0.37, 0.05), (0.44, 0.03), (0.49, 0.22), (0.58, 0.32), (0.66, 0.22), (0.72, 0), (1, 0)],
+       yaw=[(0.32, 38), (0.37, 0), (0.72, 0), (0.77, 28), (0.9, 28), (0.95, 0), (1, 0)],
+       seat=[(0, 0), (0.7, 0), (0.75, 1), (0.88, 1), (0.95, 0), (1, 0)],
+       back=[(0, 0), (0.68, 0), (0.75, -0.14), (0.88, -0.14), (0.96, 0), (1, 0)],
+       jaw=[(0, 0), (0.4, 0), (0.46, 16), (0.52, 0), (1, 0)], shut=((0.5, 0.7),), post=dizzy, middle=(0.0, -0.3, -0.25))
 
 
 # ---- Curling up to sleep: the posed dragon is bent round into a ring. ----------
