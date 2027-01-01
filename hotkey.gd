@@ -20,6 +20,10 @@ signal window_gone(window: String)
 ## A window is playing a video here, or the video stopped.
 signal video_seen(at: Rect2i, full_screen: bool)
 signal video_gone
+## Music is playing at this many beats a minute, or 0 while no beat is heard, with the next
+## beat this many seconds away. Or the music stopped.
+signal music_heard(bpm: int, next: float)
+signal music_gone
 
 ## Stretches of the top edges of windows that can be seen, as of the last look_for_perches().
 var perches: Array[Dictionary] = []
@@ -101,6 +105,8 @@ func _process(_delta: float) -> void:
 			perches = _found
 			_found = []
 			perches_known.emit()
+		elif word == "no-music":
+			music_gone.emit()
 		elif word == "no-video":
 			video_gone.emit()
 		elif " " in word:
@@ -111,6 +117,8 @@ func _process(_delta: float) -> void:
 
 func _hear_of_window(parts: PackedStringArray) -> void:
 	match parts[0]:
+		"music":
+			music_heard.emit(parts[1].to_int(), parts[2].to_int() / 1000.0)
 		"perch":
 			_found.append({"window": parts[1], "left": parts[2].to_int(), "right": parts[3].to_int(), "top": parts[4].to_int(),
 				"in_use": parts[5] == "1", "window_left": parts[6].to_int(), "window_right": parts[7].to_int()})

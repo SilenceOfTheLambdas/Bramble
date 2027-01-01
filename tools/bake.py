@@ -1445,6 +1445,144 @@ animation("fright", REACT, frightened, lambda i: opening(along([(0, WINGS), (0.1
 animation("cheer", REACT, cheering, lambda i: opening(along([(0, WINGS), (0.2, 0.95), (0.78, 0.95), (1, WINGS)], leap(i, REACT))),
           yaw_at=turned_away, hold_at=lambda i: on_seat(SIT + 18 * along([(0, 0), (0.2, 1), (0.78, 1), (1, 0)], leap(i, REACT)), bounce(leap(i, REACT), 0.2, 0.78, 3, 0.1)))
 
+# ---- Dancing. Every loop is four beats of eight pictures each, with the beat on pictures 0, 8, 16
+# ---- and 24, and starts where the movements into it end. main.gd keeps them in time.
+N_DANCE = 32
+FACING = 35  # turned towards the viewer
+
+
+def beats(i):
+    return i / N_DANCE * 4
+
+
+def on_beat(b):
+    """1 on each beat, 0 half way between."""
+    return 0.5 + 0.5 * math.cos(b * math.tau)
+
+
+def swing(b, every=4.0, late=0.0):
+    return math.sin((b - late) / every * math.tau)
+
+
+def drifting(b):
+    """Standing with its eyes shut, head drifting from side to side: for slow songs, and while
+    there is music but no beat yet."""
+    world = {}
+    for name, turn, nod in (("neck1", 0.25, 0.5), ("neck2", 0.6, 1.0), ("head", 1.0, 0.7)):
+        world[name] = (rot("Z", swing(b) * 30 * turn) @ rot("Y", -swing(b) * 12 * turn)
+                       @ rot("X", (-6 + 5 * swing(b, 2)) * nod))
+    for i, name in enumerate(("tail1", "tail2", "tail3")):
+        world[name] = rot("Z", swing(b, 4, i * 0.4) * (6 + i * 6))
+    bob = -0.006 * swing(b, 2)
+    for kind, side, _ in OFFSETS:
+        reach(world, kind, side, (0.0, -bob))
+    return posed(world, bob)
+
+
+def nodding(b):
+    """Sits nodding to every beat, drumming one paw."""
+    tap = abs(math.sin(b * math.pi))
+    total, lift, grow = sit(swing(b) * 10, 18 * on_beat(b) - 4, swing(b) * 8, b / 2 * math.tau)
+    total = dict(total)
+    for name, angle in (("arm1", 26 - 60 * tap), ("arm2", 30 - 45 * tap), ("paw", 50 - 40 * tap)):
+        total[name + ".L"] = rot("X", angle)
+    return total, lift, grow
+
+
+def spinning(b):
+    """Rears up on its haunches, waving its paws, while turning right round."""
+    wave = math.sin(b * math.tau)
+    total, lift, grow = sit(wave * 18, -12, wave * 12, b * math.tau, 58, (-30 + 34 * wave, -30 - 34 * wave), 22)
+    total = dict(total)
+    for i, name in enumerate(("tail1", "tail2", "tail3")):  # curled round, so that it fits
+        total[name] = level(58, (30, 65, 105)[i] + 10 * wave, (18, 14, -4)[i])
+    return total, lift, grow
+
+
+animation("drift", N_DANCE, lambda i: drifting(beats(i)), lambda i: standing(5 * swing(beats(i))),
+          yaw_at=lambda i: FACING, shut=lambda i: True, tilt_at=lambda i: (3 * swing(beats(i)), 0.0))
+animation("nod", N_DANCE, lambda i: nodding(beats(i)), lambda i: opening(0.3 + 0.25 * on_beat(beats(i))),
+          yaw_at=lambda i: FACING, hold_at=lambda i: on_seat(), shut=lambda i: i in (20, 21))
+animation("spin", N_DANCE, lambda i: spinning(beats(i)), lambda i: opening(0.4 + 0.15 * on_beat(beats(i))),
+          yaw_at=lambda i: FACING + 360 * beats(i) / 4, jaw_at=lambda i: 14.0,
+          hold_at=lambda i: on_seat(58, 0.07 * abs(math.sin(beats(i) * math.pi))))
+
+
+def at(i, count):
+    """How far through a movement picture i is, from the very start to the very end."""
+    return i / (count - 1)
+
+
+# Turning to face the viewer, stepping round.
+animation("cue", 12,
+          lambda i: blend(blend(stand, drifting(0.0), ease(at(i, 12))), walk(at(i, 12)), 0.7 * math.sin(at(i, 12) * math.pi)),
+          lambda i: standing(0.0), yaw_at=lambda i: FACING * ease(at(i, 12)), shut=lambda i: at(i, 12) > 0.7)
+# Sitting down.
+animation("bopdown", 18,
+          lambda i: through([(0, drifting(0.0)), (0.35, CROUCH), (1, nodding(0.0))], at(i, 18)),
+          lambda i: opening(0.55 * ease(at(i, 18))), yaw_at=lambda i: FACING, shut=lambda i: at(i, 18) < 0.3,
+          hold_at=lambda i: seat_from(along([(0, 0), (0.3, 0), (0.85, 1), (1, 1)], at(i, 18))))
+# Rearing up to spin.
+animation("spinup", 10,
+          lambda i: blend(nodding(0.0), spinning(0.0), ease(at(i, 10))),
+          lambda i: opening(0.55), yaw_at=lambda i: FACING, jaw_at=lambda i: 14.0 * at(i, 10),
+          hold_at=lambda i: on_seat(SIT + (58 - SIT) * ease(at(i, 10)), 0.08 * math.sin(at(i, 10) * math.pi)))
+
+
+# ---- The cow dance: two high-kick bounces with one side's legs out, then two with the other's,
+# ---- turning a quarter as they swap. Eight beats, once round.
+N_COW, COW_EACH = 64, 2
+
+
+def cow_side(b):
+    """1 with the left legs out, -1 with the right, crossing over quickly on the beat."""
+    return max(-1.0, min(1.0, math.sin(b * math.pi / COW_EACH) * COW_EACH * 1.6))
+
+
+def cow_pose(b):
+    side = cow_side(b)
+    air = abs(math.sin(b * math.pi))  # down on each beat, off the floor between them
+    pump = 0.62 + 0.38 * air
+    up = {"L": max(0.0, side) ** 0.7 * pump, "R": max(0.0, -side) ** 0.7 * pump}
+    bob = 0.016 * air - 0.012
+    world = {}
+    for kind, which, _ in OFFSETS:
+        if up[which] > 0.001:
+            angles = (-62, -70, -52) if kind == "arm" else (46, 54, 24)
+            limbs(world, kind, which, *(a * up[which] for a in angles), 20 * up[which])
+        else:
+            reach(world, kind, which, (0.0, -bob))
+    nod = 10 * on_beat(b) - 5
+    for name, turn, much in (("neck1", 0.2, 0.4), ("neck2", 0.6, 0.8), ("head", 1.0, 0.8)):
+        world[name] = rot("Z", -14 * side * turn) @ rot("X", nod * much)
+    for i, name in enumerate(("tail1", "tail2", "tail3")):
+        world[name] = rot("Z", math.sin(b * math.pi / COW_EACH - i * 0.8) * (10 + i * 12))
+    return posed(world, bob)
+
+
+def cow_yaw(b):
+    """Held through each stretch, and turned a quarter only as the sides swap. Starts and ends
+    facing as the other dances do."""
+    j = round(b / COW_EACH)
+    w = ease(max(0.0, min(1.0, (b - j * COW_EACH + 0.4) / 0.8)))
+    return FACING + 90 * (j - 1 + w) + 45
+
+
+def cow_hold(i):
+    b = i / 8
+    point = (-0.07 if cow_side(b) > 0 else 0.07, 0.0, FLOOR)
+    return 0.0, point, (point[0], point[1], FLOOR + 0.045 * abs(math.sin(b * math.pi)))
+
+
+animation("cow", N_COW, lambda i: cow_pose(i / 8), lambda i: standing(9 * math.sin(i / 8 * math.tau)),
+          yaw_at=lambda i: cow_yaw(i / 8), hold_at=cow_hold, tilt_at=lambda i: (-11 * cow_side(i / 8), 0.0),
+          jaw_at=lambda i: 12.0, shut=lambda i: i in (20, 21))
+# Opening its eyes and getting ready, from the drifting dance.
+animation("cowon", 8, lambda i: blend(drifting(0.0), cow_pose(0.0), ease(at(i, 8))),
+          lambda i: standing(0.0), yaw_at=lambda i: FACING, jaw_at=lambda i: 12.0 * at(i, 8),
+          shut=lambda i: at(i, 8) < 0.4)
+
+
 # ---- Curling up to sleep: the posed dragon is bent round into a ring. ----------
 CURVE = 3.5  # radians of bend per unit of length when fully curled
 MIDDLE = -0.22  # the point along the body that the bend is measured from

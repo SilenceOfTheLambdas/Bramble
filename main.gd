@@ -72,6 +72,22 @@ const REACTIONS := ["laugh", "fright", "cheer"]
 const REACTION_CHANCE := [0.12, 0.2, 0.3]
 const PEEK_CHANCE := 0.35
 const VIDEO_REST := 45.0
+## Dancing: one dance for slow music or no beat yet, one for medium and one for fast, and
+## the movements up into each. They are played backwards on the way down.
+const DANCES := ["drift", "nod", "spin"]
+const DANCE_STEPS := ["cue", "bopdown", "spinup"]
+## Beats a minute from which music counts as medium, and above which it counts as fast.
+const MEDIUM_BPM := 90
+const FAST_BPM := 125
+## The length of the drifting loop in beats a minute, while there is no beat to keep to.
+const NO_BEAT_BPM := 48.0
+## For medium and fast music there is also the cow dance, reached from drifting. Each time
+## Bramble starts dancing, this is the chance of doing that one. Its loop is longer.
+const COW_CHANCE := 0.5
+const COW_BEATS := 8
+## Dancing goes in bursts, with a rest after each, in seconds, for each level of chaos.
+const DANCE_BURST := [0.7, 1.0, 1.4]
+const DANCE_REST := [80.0, 40.0, 15.0]
 ## How close counts as being there.
 const NEAR := 16.0
 ## The corner that the hoard is in: 1 is right, -1 is left.
@@ -90,6 +106,7 @@ const MOVES := {
 	"pickup": 0.22, "letgo": 0.3, "splat": 0.9, "dazed": 3.2,
 	"settledown": 3.6, "slip": 2.3,
 	"plonk": 2.0, "peek": 2.8, "laugh": 3.2, "fright": 3.0, "cheer": 2.6,
+	"cue": 0.8, "bopdown": 1.1, "spinup": 0.6, "cowon": 0.5,
 }
 
 ## How many seconds each activity lasts (shortest, longest).
@@ -109,6 +126,7 @@ const DURATIONS := {
 	"perch": Vector2(25, 50),
 	"watch": Vector2(0, 0),
 	"view": Vector2(120, 300),
+	"dance": Vector2(20, 40),
 }
 
 ## What Bramble likes to do after walking or idling, for each level of chaos.
@@ -209,6 +227,14 @@ var _is_curious := false
 ## Gone away because of a full-screen video, or called back in spite of it.
 var _makes_way := false
 var _stays_anyway := false
+## The music playing now: its beats a minute (0 for none heard) and when a beat falls.
+var _music := {}
+var _dance_rest := 0.0
+## Whether the step between two dances is going up or back down.
+var _dance_up := true
+## Whether this time it is the cow dance, and the chance of that (set by tests).
+var _cow := false
+var _cow_chance := COW_CHANCE
 var _stars := preload("res://stars.gd").new()
 var _time := 0.0
 var _hop := 0.0
@@ -268,6 +294,9 @@ func _ready() -> void:
 	_hotkey.video_seen.connect(_on_video_seen)
 	_hotkey.video_gone.connect(_on_video_gone)
 	_hotkey.tell("videos on" if _menu.videos else "videos off")
+	_hotkey.music_heard.connect(_on_music_heard)
+	_hotkey.music_gone.connect(_on_music_gone)
+	_hotkey.tell("music on" if _menu.dance else "music off")
 	_hotkey.perches_known.connect(func() -> void:
 		if _seeks_perch and _state == "idle" and _find_perches():
 			_seeks_perch = false
@@ -368,6 +397,9 @@ func _on_menu_changed() -> void:
 	if _state == "steal":
 		_start("fly")
 	_hotkey.tell("videos on" if _menu.videos else "videos off")
+	_hotkey.tell("music on" if _menu.dance else "music off")
+	if not _menu.dance:
+		_on_music_gone()
 
 
 func _lowest(animation: String) -> float:
@@ -386,6 +418,7 @@ func _process(delta: float) -> void:
 	_hop = maxf(_hop - delta, 0.0)
 	_steal_rest = maxf(_steal_rest - delta, 0.0)
 	_video_rest = maxf(_video_rest - delta, 0.0)
+	_dance_rest = maxf(_dance_rest - delta, 0.0)
 	_notice_drag()
 	_mind_video()
 	var clip := _clip
@@ -464,7 +497,15 @@ func _play(delta: float) -> void:
 		if _state_left <= 0.0:
 			_start(_next_state())
 
+	if _state == "dance" and (_clip in DANCES or _clip == "cow"):
+		_state_left -= delta
+		if _state_left <= 0.0:
+			_start(_next_state())
+
 	var before := _progress
+	if _clip in DANCES or _clip == "cow":
+		_dance(delta)
+		return
 	if _clip in MOVES:
 		var pace := 1.0
 		if _clip == "settle" and _state != "sleep":
@@ -473,6 +514,8 @@ func _play(delta: float) -> void:
 			pace = -2.0
 		elif _clip == "plonk" and _state != "view":
 			pace = -1.3
+		elif (_clip in DANCE_STEPS or _clip == "cowon") and not _dance_up:
+			pace = -1.0
 		elif _clip == "circle" and _state not in ["circle", "sleep"]:
 			pace = 2.0  # woken while circling: hurry round
 		if _rushing():
@@ -555,6 +598,9 @@ func _leave_standing() -> void:
 			_begin("settle")
 		"view":
 			_begin("plonk")
+		"dance":
+			_dance_up = true
+			_begin("cue")
 		"fire", "blast":
 			_begin("fire")
 		"fetch", "leave", "steal", "visit", "perch":
@@ -643,6 +689,18 @@ func _finish(at_end: bool) -> void:
 				_leave_standing()
 		"peek", "laugh", "fright", "cheer":
 			_begin("view")
+		"cue", "bopdown", "spinup":
+			# The level reached: this step's dance, or the one below after going back down.
+			var level := DANCE_STEPS.find(_clip) - (0 if at_end else 1)
+			if level < 0:
+				_leave_standing()
+			else:
+				_next_dance_step(level)
+		"cowon":
+			if at_end:
+				_begin("cow")
+			else:
+				_next_dance_step(0)
 		"pickup":
 			_begin("held")
 		"letgo":
@@ -1024,6 +1082,78 @@ func _go_and_watch() -> void:
 	_go(seat - _size.x / 2.0, -side, "view")
 
 
+# ---- Dancing.
+
+func _on_music_heard(bpm: int, next: float) -> void:
+	var is_new := _music.is_empty()
+	_music = {"bpm": bpm, "beat": _time + next}
+	if is_new and _dance_rest <= 0.0 and _state in ["walk", "idle", "view"]:
+		if _state == "view":
+			_start("idle")
+		_state_left = minf(_state_left, randf_range(0.5, 1.5))
+
+
+func _on_music_gone() -> void:
+	_music = {}
+	if _state == "dance":
+		_start("idle")
+
+
+func _can_dance() -> bool:
+	return (not _music.is_empty() and _menu.dance and _dance_rest <= 0.0 and not _loot
+		and not _on_perch and not _video.get("full", false))
+
+
+## Which of the DANCES suits the music now, or -1 when it is time to stop.
+func _dance_level() -> int:
+	if _state != "dance" or not _music:
+		return -1
+	if _music.bpm > FAST_BPM:
+		return 2
+	return 1 if _music.bpm >= MEDIUM_BPM else 0
+
+
+## From the dance at this level, carries on with it or steps towards the one that suits.
+func _next_dance_step(level: int) -> void:
+	var wanted := _dance_level()
+	if _cow and level == 0 and wanted >= 1:
+		_dance_up = true
+		_begin("cowon")
+	elif wanted > level:
+		_dance_up = true
+		_begin(DANCE_STEPS[level + 1])
+	elif wanted < level:
+		_dance_up = false
+		_begin(DANCE_STEPS[level], 1.0)
+	else:
+		_begin(DANCES[level])
+
+
+## Plays a dance in time with the music. It changes only as a loop comes round, where the
+## pictures match, unless there is a hurry.
+func _dance(delta: float) -> void:
+	var bpm: float = _music.get("bpm", 0)
+	var beats := COW_BEATS if _clip == "cow" else 4
+	var rate := (bpm if bpm > 0.0 else NO_BEAT_BPM) / (60.0 * beats)  # loops a second
+	if bpm > 0.0:  # ease the beats of the dance onto those of the music
+		var late := wrapf(fposmod((_time - _music.beat) * bpm / 60.0, 1.0) - fposmod(_progress * beats, 1.0), -0.5, 0.5)
+		rate += clampf(late, -0.3, 0.3) * 1.6 / beats
+	if _clip == "cow" and _state != "dance":
+		rate *= 2.5  # it is a long way round, so hurry
+	_progress += delta * rate
+	var wrapped := _progress >= 1.0
+	_progress = fposmod(_progress, 1.0)
+	var hurry := _state != "dance" and _rushing()
+	if _clip == "cow":
+		if hurry or (wrapped and _dance_level() < 1):
+			_dance_up = false
+			_begin("cowon", 1.0)
+		return
+	var level := DANCES.find(_clip)
+	if (wrapped and _dance_level() != level) or hurry:
+		_next_dance_step(level)
+
+
 # ---- Resting on top of a window.
 
 ## The stretches of window edges on this screen with enough room to lie down.
@@ -1391,6 +1521,8 @@ func _go(x: float, facing: int, then: String) -> void:
 func _next_state() -> String:
 	if _loot:
 		return "deliver"
+	if _state in ["walk", "idle"] and _can_dance():
+		return "dance"
 	if _state in ["walk", "idle", "fly"] and _can_watch() and (_is_curious or randf() < 0.5):
 		_is_curious = false
 		return "watch"
@@ -1449,6 +1581,8 @@ func _start(state: String) -> void:
 		_after = ""
 	if _state == "view" and state != "view":
 		_video_rest = VIDEO_REST
+	if _state == "dance" and state != "dance":
+		_dance_rest = DANCE_REST[_menu.chaos]
 	if state == "watch":
 		_go_and_watch()
 		return
@@ -1472,11 +1606,15 @@ func _start(state: String) -> void:
 		_forget_perch()
 	if state in ["walk", "idle"]:
 		_hotkey.look_for_perches()  # so that it is known by the time this ends
+	if state == "dance" and _state != "dance":
+		_cow = randf() < _cow_chance
 	_state = state
 	var lasts: Vector2 = DURATIONS.get(state, Vector2.ZERO)
 	_state_left = randf_range(lasts.x, lasts.y)
 	if state in ["walk", "idle", "sleep", "perch"]:
 		_state_left *= PATIENCE[_menu.chaos]
+	if state == "dance":
+		_state_left *= DANCE_BURST[_menu.chaos]
 	if state == "fetch":
 		var edges := _free_edges()
 		_exit = edges.pick_random() if edges else HOARD_SIDE
@@ -1638,7 +1776,7 @@ func _click() -> void:
 	if _state == "thrown":
 		return
 	_voice.play("chirp")
-	if _state in ["potter", "circle", "sleep", "perch", "view"]:
+	if _state in ["potter", "circle", "sleep", "perch", "view", "dance"]:
 		_start("idle")
 	elif _clip in ["idle", "walk"]:
 		_hop = 0.4

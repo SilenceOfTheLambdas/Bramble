@@ -41,6 +41,20 @@ full-screen or covered ones; it keeps off the minimise and close buttons. It rid
 move the window gently, and falls off if you yank, minimise, maximise or close it. Click it to
 make it get up (Windows only). For this the helper only looks at where windows are.
 
+## Dancing
+
+When Spotify or YouTube Music is playing, or a YouTube video whose title or channel says it is
+a song and that has a steady beat, Bramble dances where it is: drifting with its eyes shut to
+slow songs and quiet openings, nodding and tapping to medium ones (from 90 beats a minute), and
+spinning to fast ones (above 125). For medium and fast songs it sometimes does the cow dance
+instead: kicking out both legs of one side for two bounces, then the other, turning as it swaps.
+It dances in bursts with rests between (Windows 10 2004 or
+later only).
+
+To find the beat, the helper listens to the one app playing the music, never the microphone. The
+sound is examined in memory and thrown away. "Dance to music" on the menu switches this off.
+A song in a browser only counts while its tab is the one showing in its window.
+
 ## Watching videos
 
 When YouTube or Twitch is playing in a window you can see, Bramble comes and sits with its back
@@ -130,6 +144,8 @@ git push origin v1.0.0
 - [x] Drag and throw, with a bumped head, and using both monitors
 - [x] Resting on top of windows with two legs dangling
 - [x] Watching videos on YouTube and Twitch, and keeping clear of full-screen ones
+- [x] Dancing to the beat of Spotify, YouTube Music and music on YouTube
+- [ ] A dance of its own for slow songs, and glances at a music video while dancing
 - [ ] Packaging for Linux
 
 Linux note: X11 should be feasible. Wayland restricts window placement and cursor movement.

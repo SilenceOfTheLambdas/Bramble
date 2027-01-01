@@ -27,6 +27,12 @@
 // <bottom> <1 if full screen>" when there is one or it moves, and "no-video" when it stops,
 // until told "videos off".
 //
+// Told "music on", it looks for music: Spotify or YouTube Music playing, or a YouTube video
+// that calls itself music (see HasMusicClues) and has a steady beat. It listens to that one
+// app (see beat.cs) and prints "music <beats a minute, or 0> <ms to the next beat>" every two
+// seconds, and "no-music" when it stops, until told "music off". Song titles are only
+// compared, to tell one song from the next.
+//
 // Build: helpers\build.ps1
 using System;
 using System.Collections.Generic;
@@ -66,7 +72,7 @@ static class Hotkey
     static extern int SHQueryUserNotificationState(out int state);
 
     static readonly object Voice = new object();
-    static volatile bool watching, asked, videosWanted;
+    static volatile bool watching, asked, videosWanted, musicWanted;
     static string program;
     static Mutex single;
 
@@ -168,6 +174,7 @@ static class Hotkey
                     }
                     break;
                 case "videos": videosWanted = parts[1] == "on"; break;
+                case "music": musicWanted = parts[1] == "on"; break;
                 case "unfollow":
                     lock (Followed) follow = IntPtr.Zero;
                     break;
@@ -433,10 +440,9 @@ static class Hotkey
 
     static GlobalSystemMediaTransportControlsSessionManager media;
 
-    // The names of the apps that are playing something, as Windows knows them.
-    static List<string> Players()
+    // What Windows knows of the apps that play things.
+    static IList<GlobalSystemMediaTransportControlsSession> Sessions()
     {
-        var players = new List<string>();
         if (media == null)
         {
             IAsyncOperation<GlobalSystemMediaTransportControlsSessionManager> asking = GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
@@ -444,7 +450,17 @@ static class Hotkey
                 Thread.Sleep(5);
             media = asking.GetResults();
         }
+        var list = new List<GlobalSystemMediaTransportControlsSession>();
         foreach (GlobalSystemMediaTransportControlsSession session in media.GetSessions())
+            list.Add(session);
+        return list;
+    }
+
+    // The names of the apps that are playing something.
+    static List<string> Players()
+    {
+        var players = new List<string>();
+        foreach (GlobalSystemMediaTransportControlsSession session in Sessions())
             if (session.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
                 players.Add(session.SourceAppUserModelId.ToLowerInvariant());
         return players;
@@ -548,6 +564,165 @@ static class Hotkey
         catch (Exception) { }
     }
 
+    // ---- Music.
+
+    class Song
+    {
+        public uint Process;
+        public string Name;
+        public bool NeedsBeat;  // only music if a beat is heard
+    }
+
+    // Video titles and channel names that mean a song.
+    static bool HasMusicClues(string title, string channel)
+    {
+        string text = title.ToLowerInvariant();
+        foreach (string clue in new[] { "official audio", "official video", "official music video", "lyric", "visuali", " ft.", " ft ", "feat.", "remix" })
+            if (text.Contains(clue))
+                return true;
+        return channel.EndsWith(" - Topic") || channel.ToUpperInvariant().Contains("VEVO");
+    }
+
+    // The window of one of these browsers that has this in its title, even if minimised.
+    static string FindTitle(string browser, string media, out uint process)
+    {
+        var processes = new List<uint>();
+        foreach (Process p in Process.GetProcessesByName(browser))
+            processes.Add((uint)p.Id);
+        string found = null;
+        uint owner = 0;
+        var text = new StringBuilder(512);
+        EnumWindows((window, extra) =>
+        {
+            uint id;
+            GetWindowThreadProcessId(window, out id);
+            if (!IsWindowVisible(window) || !processes.Contains(id))
+                return true;
+            GetWindowText(window, text, text.Capacity);
+            if (!text.ToString().Contains(media))
+                return true;
+            found = text.ToString();
+            owner = id;
+            return false;
+        }, IntPtr.Zero);
+        process = owner;
+        return found;
+    }
+
+    static Song FindSong()
+    {
+        foreach (GlobalSystemMediaTransportControlsSession session in Sessions())
+        {
+            if (session.GetPlaybackInfo().PlaybackStatus != GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
+                continue;
+            string app = session.SourceAppUserModelId.ToLowerInvariant();
+            IAsyncOperation<GlobalSystemMediaTransportControlsSessionMediaProperties> asking = session.TryGetMediaPropertiesAsync();
+            while (asking.Status == AsyncStatus.Started)
+                Thread.Sleep(5);
+            GlobalSystemMediaTransportControlsSessionMediaProperties playing = asking.GetResults();
+            string title = playing.Title ?? "", artist = playing.Artist ?? "";
+            var song = new Song { Name = title + "\n" + artist };
+            if (app.Contains("spotify"))
+            {
+                Process first = null;  // the oldest is the one that started the others
+                foreach (Process p in Process.GetProcessesByName("Spotify"))
+                    if (first == null || p.StartTime < first.StartTime)
+                        first = p;
+                if (first == null)
+                    continue;
+                song.Process = (uint)first.Id;
+                return song;
+            }
+            string browser = app.Contains("308046b0af4a39cb") || app.Contains("mozilla") ? "firefox" : null;
+            foreach (string name in new[] { "msedge", "chrome", "firefox", "brave", "opera", "vivaldi" })
+                if (app.Contains(name))
+                    browser = name;
+            if (browser == null || title.Length == 0)
+                continue;
+            string window = FindTitle(browser, title, out song.Process);
+            if (window == null)
+                continue;
+            if (window.Contains("YouTube Music"))
+                return song;
+            if (window.Contains("- YouTube") && HasMusicClues(title, artist))
+            {
+                song.NeedsBeat = true;
+                return song;
+            }
+        }
+        return null;
+    }
+
+    static void LookForMusic()
+    {
+        Loopback ear = null;
+        BeatFinder finder = null;
+        Song song = null;
+        bool said = false;
+        var checkedAt = Stopwatch.StartNew();
+        var seenAt = Stopwatch.StartNew();
+        for (bool first = true; ; Thread.Sleep(ear == null ? 500 : 0))
+        {
+            if (!musicWanted || first || checkedAt.ElapsedMilliseconds >= 1000)
+            {
+                first = false;
+                checkedAt.Restart();
+                Song now = null;
+                if (musicWanted)
+                {
+                    try { now = FindSong(); }
+                    catch (COMException) { media = null; }
+                }
+                if (now != null)
+                    seenAt.Restart();
+                // Not for a moment's pause, or the gap between songs.
+                bool stopped = now == null && (!musicWanted || seenAt.ElapsedMilliseconds > 4000);
+                bool changed = now != null && (song == null || now.Name != song.Name || now.Process != song.Process);
+                if (ear != null && (stopped || changed && now.Process != song.Process))
+                {
+                    ear.Stop();
+                    ear = null;
+                }
+                if (stopped || changed)
+                {
+                    finder = null;
+                    song = now;
+                    if (said && (stopped || now.NeedsBeat))
+                    {
+                        Say("no-music");
+                        said = false;
+                    }
+                }
+                if (changed)
+                {
+                    bool beaten = false;
+                    bool needsBeat = now.NeedsBeat;
+                    int reports = 0;
+                    finder = new BeatFinder();
+                    finder.Heard = (time, bpm, next) =>
+                    {
+                        beaten |= bpm > 0;
+                        if (++reports % 4 != 0 || (needsBeat && !beaten))
+                            return;
+                        Say("music " + (int)Math.Round(bpm) + " " + (int)(next * 1000));
+                        said = true;
+                    };
+                    if (ear == null)
+                        ear = new Loopback(now.Process);
+                }
+            }
+            if (ear != null && finder != null)
+                ear.Pump(finder.Feed);
+        }
+    }
+
+    // Windows versions that cannot do this simply have no music.
+    static void WatchMusic()
+    {
+        try { LookForMusic(); }
+        catch (Exception e) { Console.Error.WriteLine(e.Message); }
+    }
+
     static void Begin(ThreadStart work)
     {
         var thread = new Thread(work);
@@ -575,6 +750,7 @@ static class Hotkey
         Begin(Watch);
         Begin(Follow);
         Begin(WatchVideos);
+        Begin(WatchMusic);
 
         if (!RegisterHotKey(IntPtr.Zero, 1, Control | Alt | NoRepeat, 'B'))
         {
