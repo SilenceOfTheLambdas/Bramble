@@ -14,6 +14,7 @@ const CUES := {
 const VOLUMES := {
 	"flap": -25.0, "inhale": -25.0, "roar": -17.0, "clink": -19.0,
 	"snore": -22.0, "chirp": -21.0, "growl": -15.0,
+	"yelp": -22.0, "bonk": -14.0,
 }
 
 ## Above 1 for a small, squeaky Bramble.

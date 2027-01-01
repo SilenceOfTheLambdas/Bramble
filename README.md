@@ -20,9 +20,14 @@ To run it from the project instead, you need [Godot 4.8](https://godotengine.org
 ```
 
 - **Left-click** the dragon to make it hop, or to wake it up.
+- **Drag** the dragon to carry it about by the tail. Let go gently and it flies down; throw it and it
+  hits the edge of the screen.
 - **Left-click** the treasure to make the dragon come and defend it.
-- **Right-click** the dragon for a menu: chaos (calm, mildly annoying or full menace), size, sound and quit.
+- **Right-click** the dragon, or click its icon in the system tray, for a menu: chaos (calm, mildly annoying or full menace), size, sound, start with Windows, send away and quit.
 - **Ctrl+Alt+B**, in any app, sends the dragon and its treasure away, or calls them back (Windows only).
+
+Bramble has no taskbar button, only the tray icon, which Windows may tuck behind the small
+arrow beside the clock. Before deleting the program, switch off "Start with Windows".
 
 The menu settings and the treasure are remembered between runs.
 
@@ -68,7 +73,9 @@ and when it plays. Run the script again after changing it, with any Python that 
 
 Godot cannot hear keys while another app is in use, so `helpers/hotkey.exe` does it. It asks
 Windows for that one combination only, and ends when Bramble does. While Bramble is after the
-pointer, it also tells him when a mouse button is held or something is full screen. To rebuild it from
+pointer, it also tells him when a mouse button is held or something is full screen. It keeps Bramble off
+the taskbar, closes the menu when you click elsewhere, stops a second copy from running, and
+switches starting with Windows on and off. To rebuild it from
 `hotkey.cs`, run `helpers\build.ps1`.
 
 ## Packaging
@@ -99,6 +106,12 @@ git push origin v1.0.0
 - [x] Sounds
 - [x] Pointer theft
 - [x] Packaging for Windows
+- [x] Hidden from the taskbar, with a tray icon and a start with Windows switch
+- [x] Drag and throw, with a bumped head, and using both monitors
+- [ ] Resting on top of windows with two legs dangling, mostly ones not in use; never
+      maximised, full-screen or covered ones
+- [ ] Watching videos (YouTube and Twitch first): sitting with his back to you, glancing
+      round; staying out of the way of full-screen video; with a switch on the menu
 - [ ] Packaging for Linux
 
 Linux note: X11 should be feasible. Wayland restricts window placement and cursor movement.

@@ -1,8 +1,10 @@
 extends PopupPanel
-## The right-click menu. It remembers its settings between runs.
+## The menu, opened by right-clicking Bramble or from the tray icon. It remembers its settings between runs.
 
 signal changed
 signal quit_chosen
+signal away_chosen
+signal startup_chosen(on: bool)
 
 const CHAOS := ["Calm", "Mildly annoying", "Full menace"]
 const INK := Color("2b2321")
@@ -21,8 +23,14 @@ var _size_name := Label.new()
 var _chaos_slider := HSlider.new()
 var _size_slider := HSlider.new()
 var _sound_switch := CheckButton.new()
+var _startup_switch := CheckButton.new()
+var _away := Button.new()
 var _quit := Button.new()
 var _hotkey_hint := Label.new()
+## Says when a mouse button is held: Godot does not notice clicks in other apps.
+var _watcher: Node
+var _was_free := false
+var _closed_at := -1000
 
 
 func _ready() -> void:
@@ -37,9 +45,13 @@ func _ready() -> void:
 	_sound_switch.text = "Sound"
 	_sound_switch.button_pressed = sound
 	rows.add_child(_sound_switch)
+	_startup_switch.text = "Start with Windows"
+	_startup_switch.visible = false
+	rows.add_child(_startup_switch)
 	_hotkey_hint.add_theme_font_size_override("font_size", 12)
 	_hotkey_hint.visible = false
 	rows.add_child(_hotkey_hint)
+	rows.add_child(_away)
 	_quit.text = "Quit"
 	rows.add_child(_quit)
 	_show_names()
@@ -54,7 +66,36 @@ func _ready() -> void:
 	_sound_switch.toggled.connect(func(on: bool) -> void:
 		sound = on
 		_apply())
+	_startup_switch.toggled.connect(startup_chosen.emit)
+	_away.pressed.connect(away_chosen.emit)
 	_quit.pressed.connect(quit_chosen.emit)
+	popup_hide.connect(func() -> void:
+		_closed_at = Time.get_ticks_msec()
+		_watcher.watch(false))
+
+
+func watch_with(watcher: Node) -> void:
+	_watcher = watcher
+
+
+## Closes the menu when something else is clicked.
+func _process(_delta: float) -> void:
+	if not visible:
+		return
+	if not _watcher.busy:
+		_was_free = true
+	elif _was_free and not Rect2i(position, size).has_point(DisplayServer.mouse_get_position()):
+		hide()
+
+
+## Whether the click that is opening the menu has just closed it.
+func has_just_closed() -> bool:
+	return Time.get_ticks_msec() - _closed_at < 400
+
+
+func show_startup(on: bool) -> void:
+	_startup_switch.visible = true
+	_startup_switch.set_pressed_no_signal(on)
 
 
 func show_hotkey(state: String) -> void:
@@ -66,11 +107,14 @@ func show_hotkey(state: String) -> void:
 
 
 ## Opens beside a point on the screen, kept inside the area given.
-func open(at: Vector2i, area: Rect2i) -> void:
+func open(at: Vector2i, area: Rect2i, is_away := false) -> void:
+	_away.text = "Call Bramble back" if is_away else "Send Bramble away"
 	reset_size()
 	var corner := at - Vector2i(size.x / 2, size.y + 8)
 	corner = corner.clamp(area.position, area.end - size)
 	popup(Rect2i(corner, size))
+	_was_free = false
+	_watcher.watch(true)
 
 
 func _apply() -> void:

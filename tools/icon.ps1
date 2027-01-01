@@ -1,4 +1,4 @@
-# Makes the program's icon, art\icon.ico, from the first standing picture.
+# Makes the program's icon, art\icon.ico, and the tray icon, art\tray.png, from the first standing picture.
 Add-Type -AssemblyName System.Drawing
 $art = Join-Path (Split-Path $PSScriptRoot) 'art'
 $dragon = [Drawing.Bitmap]::new("$art\frames\idle\000.png")
@@ -21,6 +21,7 @@ $images = foreach ($size in 16, 32, 48, 64, 128, 256) {
     $g.Dispose()
     $stream = [IO.MemoryStream]::new()
     $badge.Save($stream, 'Png')
+    if ($size -eq 32) { [IO.File]::WriteAllBytes("$art\tray.png", $stream.ToArray()) }
     $badge.Dispose()
     [pscustomobject]@{ Size = $size; Bytes = $stream.ToArray() }
 }

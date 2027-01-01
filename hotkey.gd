@@ -1,10 +1,16 @@
 extends Node
-## Listens for Ctrl+Alt+B in any app, through the small Windows program in helpers,
-## which also says when the mouse pointer should be left alone.
+## Talks to the small Windows program in helpers, which does what Godot cannot: hear
+## Ctrl+Alt+B in any app, say when the mouse pointer should be left alone, keep Bramble
+## off the taskbar, and start it with Windows.
 
 signal pressed
 ## "state" is "ready", or "taken" when another program already uses the keys.
 signal settled(state: String)
+## Bramble was already running, so this one should quit.
+signal second
+## Somebody opened Bramble again.
+signal called
+signal startup_known(on: bool)
 
 ## Whether a mouse button is held or something is full screen. Only kept up to date
 ## between watch(true) and watch(false); otherwise it plays safe.
@@ -32,8 +38,12 @@ func can_watch() -> bool:
 
 func watch(on: bool) -> void:
 	busy = true
+	tell("watch" if on else "rest")
+
+
+func tell(words: String) -> void:
 	if can_watch():
-		_pipe.store_string("watch\n" if on else "rest\n")
+		_pipe.store_string(words + "\n")
 		_pipe.flush()
 
 
@@ -55,6 +65,12 @@ func _process(_delta: float) -> void:
 			pressed.emit()
 		elif word in ["busy", "free"]:
 			busy = word == "busy"
+		elif word == "second":
+			second.emit()
+		elif word == "called":
+			called.emit()
+		elif word.begins_with("startup-"):
+			startup_known.emit(word == "startup-on")
 		elif word:
 			settled.emit(word)
 

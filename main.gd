@@ -39,6 +39,24 @@ const STEAL_REST := 90.0
 ## How close the mouth has to come, and how far the mouse has to be shaken to get away.
 const GRAB_REACH := 22.0
 const SHAKE := 220.0
+## Dragging starts once the mouse has moved this far with the button down. It takes a
+## flick to throw Bramble: this many pixels a second, over at least this distance, and
+## still going at nearly that speed when let go. Raise THROW to make it harder.
+const DRAG_FROM := 6.0
+const THROW := 2200.0
+const FLICK_LENGTH := 130.0
+const THROWN_MOST := 3200.0
+## The first is light, so that a throw reaches the edge of the screen.
+const THROWN_GRAVITY := 650.0
+const FALL_GRAVITY := 1900.0
+## Points in the rendered pictures: where Bramble is held, the middle, and the wall it is flat on.
+const GRIP := Vector2(289, 80)
+const MIDDLE := Vector2(228, 220)
+const WALL := Vector2(137, 247)
+## How close to the middle of a tumble things are bumped into, in rendered pixels.
+const TUMBLE_REACH := 155.0
+## Clips in which the picture may turn or be squashed anywhere in the window.
+const LOOSE := ["pickup", "held", "letgo", "tumble", "splat", "dazed"]
 ## How close counts as being there.
 const NEAR := 16.0
 ## The corner that the hoard is in: 1 is right, -1 is left.
@@ -54,6 +72,7 @@ const MOVES := {
 	"takeoff": 0.75, "land": 0.8,
 	"turn": 1.2, "turnback": 1.2, "flyturn": 1.2, "flyturnback": 1.2,
 	"circle": 2.6, "settle": 3.2, "fire": 2.2,
+	"pickup": 0.22, "letgo": 0.3, "splat": 0.9, "dazed": 3.2,
 }
 
 ## How many seconds each activity lasts (shortest, longest).
@@ -69,13 +88,14 @@ const DURATIONS := {
 	"guard": Vector2(0, 0),
 	"nest": Vector2(0, 0),
 	"steal": Vector2(0, 0),
+	"visit": Vector2(0, 0),
 }
 
 ## What Bramble likes to do after walking or idling, for each level of chaos.
 const HABITS := [
-	{"walk": {"idle": 85, "fly": 15}, "idle": {"walk": 60, "bed": 32, "fly": 8}},
-	{"walk": {"idle": 55, "fly": 30, "fire": 15}, "idle": {"walk": 35, "bed": 17, "fly": 18, "fire": 15, "fetch": 15}},
-	{"walk": {"idle": 25, "fly": 35, "fire": 30, "steal": 10}, "idle": {"walk": 15, "bed": 5, "fly": 20, "fire": 25, "fetch": 20, "steal": 15}},
+	{"walk": {"idle": 82, "fly": 13, "visit": 5}, "idle": {"walk": 60, "bed": 32, "fly": 8}},
+	{"walk": {"idle": 52, "fly": 25, "fire": 15, "visit": 8}, "idle": {"walk": 35, "bed": 17, "fly": 18, "fire": 15, "fetch": 15}},
+	{"walk": {"idle": 20, "fly": 30, "fire": 30, "steal": 10, "visit": 10}, "idle": {"walk": 15, "bed": 5, "fly": 20, "fire": 25, "fetch": 20, "steal": 15}},
 ]
 ## How long the quiet activities last, against DURATIONS.
 const PATIENCE := [1.6, 1.0, 0.5]
@@ -89,6 +109,7 @@ var _walk_speed := 0.0
 var _menu := preload("res://menu.gd").new()
 var _hotkey := preload("res://hotkey.gd").new()
 var _voice := preload("res://voice.gd").new()
+var _tray: StatusIndicator
 ## Outlines and mouths as rendered, before scaling.
 var _raw := {}
 ## Outline of each animation in screen pixels, facing left.
@@ -134,6 +155,26 @@ var _struggle := 0.0
 var _loot_sprite := Sprite2D.new()
 var _hoard := preload("res://hoard.gd").new()
 var _screen := 0
+## The screen with the treasure on it, and what to do on reaching another screen.
+var _home := 0
+var _after := ""
+## The mouse button went down on Bramble here, and where the pointer has been since.
+var _pressed := false
+var _press_at := Vector2i.ZERO
+var _trail: Array = []
+## How far the pointer still is from the tail, just after grabbing.
+var _slack := Vector2.ZERO
+## While thrown: the middle of the picture on the screen, its speed, and what it has hit.
+var _middle := Vector2.ZERO
+var _speed := Vector2.ZERO
+var _spin := 0.0
+var _hits := 0
+var _wall := Vector2i.ZERO
+## How the picture is turned and squashed.
+var _angle := 0.0
+var _swing := 0.0
+var _squash := 0.0
+var _stars := preload("res://stars.gd").new()
 var _time := 0.0
 var _hop := 0.0
 var _x := 0.0
@@ -142,8 +183,14 @@ var _snapshot_path := ""
 
 
 func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	var is_snapshot := args.size() == 4 and args[0] == "--snapshot"
+	_menu.watch_with(_hotkey)
+	if not is_snapshot:
+		_settle_in()
 	_load_frames()
 	_screen = get_window().current_screen
+	_home = _screen
 	add_child(_menu)
 	add_child(_voice)
 	_resize()
@@ -153,11 +200,11 @@ func _ready() -> void:
 	_loot_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_child(_loot_sprite)
 	_add_snores()
+	add_child(_stars)
 
 	# "--snapshot <file> <progress> <clip>" saves one frame and quits.
 	# "--state <activity>" starts Bramble off doing that.
-	var args := OS.get_cmdline_user_args()
-	if args.size() == 4 and args[0] == "--snapshot":
+	if is_snapshot:
 		_snapshot_path = args[1]
 		_progress = args[2].to_float()
 		_clip = args[3]
@@ -180,8 +227,8 @@ func _ready() -> void:
 	window.position = Vector2i(int(_x - _margin), roundi(area.end.y - _floor))
 	_hoard.position = Vector2i(area.end.x - _hoard.size.x if HOARD_SIDE > 0 else area.position.x, area.end.y - _hoard.size.y)
 	_hotkey.pressed.connect(_on_hotkey)
-	_hotkey.settled.connect(_menu.show_hotkey)
-	add_child(_hotkey)
+	_add_tray()
+	_menu.away_chosen.connect(_on_hotkey)
 	_menu.changed.connect(_on_menu_changed)
 	_menu.quit_chosen.connect(get_tree().quit)
 	_hoard.poked.connect(_on_hoard_poked)
@@ -193,6 +240,40 @@ func _ready() -> void:
 		# Asking for sleep shows the whole bedtime routine.
 		_start("potter" if args[1] == "sleep" else args[1])
 	_leave_standing()
+
+
+## Does what should happen before the slow part of starting.
+func _settle_in() -> void:
+	_hotkey.settled.connect(_menu.show_hotkey)
+	_hotkey.second.connect(get_tree().quit)
+	_hotkey.called.connect(func() -> void:
+		if _state in ["away", "leave"]:
+			_on_hotkey())
+	_hotkey.startup_known.connect(_menu.show_startup)
+	_menu.startup_chosen.connect(func(on: bool) -> void: _hotkey.tell("startup on" if on else "startup off"))
+	add_child(_hotkey)
+	if DisplayServer.get_name() == "Windows":
+		_hotkey.tell("hide %d" % DisplayServer.window_get_native_handle(DisplayServer.WINDOW_HANDLE))
+	if OS.has_feature("template"):  # not for a copy run from the project
+		_hotkey.tell("single")
+		_hotkey.tell("startup ask")
+
+
+func _add_tray() -> void:
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_STATUS_INDICATOR):
+		return
+	_tray = StatusIndicator.new()
+	_tray.tooltip = "Bramble"
+	_tray.icon = load("res://art/tray.png")
+	_tray.pressed.connect(func(_button: int, at: Vector2i) -> void:
+		if not _menu.has_just_closed():
+			_open_menu(at))
+	add_child(_tray)
+
+
+func _open_menu(at: Vector2i) -> void:
+	var screen := DisplayServer.get_screen_from_rect(Rect2(at, Vector2.ONE))
+	_menu.open(at, DisplayServer.screen_get_usable_rect(maxi(screen, 0)), _state in ["away", "leave"])
 
 
 func _load_frames() -> void:
@@ -221,11 +302,14 @@ func _resize() -> void:
 		_hulls[animation] = hull
 		_mouths[animation] = []
 		for spot: Array in _raw[animation].get("mouth", []):
-			_mouths[animation].append(PackedVector2Array([Vector2(spot[0], spot[1]) * art, Vector2(spot[2], spot[3]) * art]))
+			var spots := PackedVector2Array()
+			for i in range(0, spot.size(), 2):
+				spots.append(Vector2(spot[i], spot[i + 1]) * art)
+			_mouths[animation].append(spots)
 	_floor = _lowest("idle") - 5.0 * art
-	_sprite.scale = Vector2.ONE * _ratio
 	_voice.pitch = 1.0 / sqrt(_menu.size_factor)
 	_flames.scale = Vector2.ONE * _ratio
+	_stars.scale = Vector2.ONE * art
 	_flames.put_out()
 	_shape_key = ""
 	get_window().size = Vector2i(roundi(_size.x + 2.0 * _margin), int(_size.y))
@@ -253,6 +337,7 @@ func _process(delta: float) -> void:
 	_time += delta
 	_hop = maxf(_hop - delta, 0.0)
 	_steal_rest = maxf(_steal_rest - delta, 0.0)
+	_notice_drag()
 	var clip := _clip
 	var before := _progress
 	_play(delta)
@@ -307,7 +392,7 @@ func _breathe_fire(delta: float) -> void:
 
 ## Somebody touched the treasure, or the pointer is there for the taking.
 func _rushing() -> bool:
-	return (_state == "steal" and not _has_pointer) or _state == "leave" or (_state == "go" and _then == "blast") or (_state == "blast" and _clip != "fire")
+	return (_state == "steal" and not _has_pointer) or (_state == "visit" and _after == "guard") or _state == "leave" or (_state == "go" and _then == "blast") or (_state == "blast" and _clip != "fire")
 
 
 func _fly_speed() -> float:
@@ -322,7 +407,7 @@ func _climb_speed() -> float:
 
 ## Moves the current clip on. Changes happen only where the pictures match.
 func _play(delta: float) -> void:
-	if _clip == {"potter": "walk", "sleep": "coiled"}.get(_state, _state):
+	if _state != "held" and _clip == {"potter": "walk", "sleep": "coiled"}.get(_state, _state):
 		_state_left -= delta
 		if _state == "potter" and _state_left < POTTER_SECONDS * 0.45 and _state_left + delta >= POTTER_SECONDS * 0.45:
 			_wants_turn = true
@@ -349,7 +434,7 @@ func _play(delta: float) -> void:
 		pace = _pace
 	elif _clip == "fly" and _rushing():
 		pace = RUSH_FLAPS
-	_progress += delta * pace / {"idle": IDLE_CYCLE, "walk": WALK_CYCLE, "fly": 1.0 / FLAPS_PER_SECOND, "coiled": BREATH_CYCLE}[_clip]
+	_progress += delta * pace / {"idle": IDLE_CYCLE, "walk": WALK_CYCLE, "fly": 1.0 / FLAPS_PER_SECOND, "coiled": BREATH_CYCLE, "held": 0.9, "tumble": 0.5}[_clip]
 	var wrapped := _progress >= 1.0
 	_progress = fposmod(_progress, 1.0)
 	match _clip:
@@ -389,7 +474,7 @@ func _leave_standing() -> void:
 			_begin("settle")
 		"fire", "blast":
 			_begin("fire")
-		"fetch", "leave", "steal":
+		"fetch", "leave", "steal", "visit":
 			_begin("takeoff")
 		"drop":
 			_hoard.add(_loot, Vector2(get_window().position) + _loot_sprite.position)
@@ -461,11 +546,31 @@ func _finish(at_end: bool) -> void:
 				_begin("coiled")
 			else:
 				_leave_standing()
+		"pickup":
+			_begin("held")
+		"letgo":
+			_begin("fly")
+		"splat":  # peel off and drop
+			_begin("tumble")
+			_speed = Vector2(-_wall) * 110.0
+			_spin = signf(_spin) * 4.0
+			_middle -= Vector2(_wall) * 0.3 * _reach()
+		"dazed":
+			_start("deliver" if _loot else "idle")
+			_leave_standing()
 		_:  # halted or landed
 			_leave_standing()
 
 
 func _move(delta: float) -> void:
+	if _state == "held":
+		_hang(delta)
+		return
+	if _state == "thrown" and _clip != "dazed":
+		_hurtle(delta)
+		return
+	_angle = move_toward(_angle, 0.0, delta * 5.0)
+	_squash = move_toward(_squash, 0.0, delta * 2.5)
 	var area := DisplayServer.screen_get_usable_rect(_screen)
 	var window := get_window()
 	var speed := 0.0
@@ -507,6 +612,11 @@ func _move(delta: float) -> void:
 	var ahead := (_x - left_edge) if _direction < 0 else (right_edge - _x)
 	if _state == "fetch" or (_state == "leave" and _exit):
 		_wants_turn = _direction != _exit
+	elif _state == "visit":
+		_wants_turn = _direction != _exit
+		if _clip == "fly":
+			_cross_over()
+			area = DisplayServer.screen_get_usable_rect(_screen)
 	elif _state == "go":
 		if _clip == "fly":
 			_wants_turn = inside and (_target_x - _x) * _direction < -40.0
@@ -516,7 +626,7 @@ func _move(delta: float) -> void:
 		_wants_turn = true
 	elif _clip == "fly" and ahead < FLY_SPEED * (1.0 / FLAPS_PER_SECOND + 0.4):
 		_wants_turn = true
-	if inside and _state != "fetch" and not (_state == "leave" and _exit):
+	if inside and _state not in ["fetch", "visit"] and not (_state == "leave" and _exit):
 		_x = clampf(_x, left_edge, right_edge)
 	if _state == "leave" and _clip.begins_with("fly") and _is_gone():
 		_vanish()
@@ -601,7 +711,7 @@ func _stays_up() -> bool:
 		var inside := _x >= area.position.x and _x <= area.end.x - _size.x
 		var run := _altitude * FLY_SPEED / CLIMB_SPEED + (150.0 if _rushing() else 90.0)
 		_coming_down = inside and (absf(ahead) < 200.0 or (ahead > 0.0 and ahead < run))
-	return _state in ["fly", "fetch", "leave", "steal"] or (_state == "go" and not _coming_down)
+	return _state in ["fly", "fetch", "leave", "steal", "visit"] or (_state == "go" and not _coming_down)
 
 
 func _is_out_of_sight() -> bool:
@@ -611,10 +721,14 @@ func _is_out_of_sight() -> bool:
 
 ## Sends Bramble and the treasure away, or calls them back.
 func _on_hotkey() -> void:
+	if _state in ["held", "thrown"]:
+		return
 	match _state:
 		"away":
+			_menu.hide()
 			_come_back()
 		"leave":  # changed your mind
+			_menu.hide()
 			_hoard.away = false
 			_start("fly")
 		_:
@@ -660,7 +774,7 @@ func _come_back() -> void:
 	_hoard.away = false
 	_begin("fly")
 	if _loot:  # it was carrying something when it was sent away
-		_go(_beside_hoard(0.0), HOARD_SIDE, "drop")
+		_start("deliver")
 	else:
 		_go(randf_range(area.position.x + 250.0, area.end.x - _size.x - 250.0), 0, "idle")
 	_cruise_altitude = 200.0
@@ -675,6 +789,238 @@ func _free_edges() -> Array[int]:
 		if _is_clear(beyond):
 			free.append(side)
 	return free
+
+
+## The screen next to this one on a side, or -1.
+func _neighbour(side: int) -> int:
+	var area := DisplayServer.screen_get_usable_rect(_screen)
+	var beyond := Rect2i(area.end.x + 10 if side > 0 else area.position.x - 210, area.position.y, 200, area.size.y)
+	for other in DisplayServer.get_screen_count():
+		if other != _screen and beyond.intersects(DisplayServer.screen_get_usable_rect(other)):
+			return other
+	return -1
+
+
+## Which side to leave by for the screen with the treasure, or 0 if there is no way.
+func _way_home() -> int:
+	var there := DisplayServer.screen_get_usable_rect(_home).get_center().x
+	var side := signi(there - DisplayServer.screen_get_usable_rect(_screen).get_center().x)
+	return side if side and _neighbour(side) >= 0 else 0
+
+
+## Flies from one screen to the next, at a height that both of them have.
+func _cross_over() -> void:
+	var here := DisplayServer.screen_get_usable_rect(_screen)
+	var other := _neighbour(_exit)
+	if other < 0:  # unplugged
+		_start("fly")
+		return
+	var there := DisplayServer.screen_get_usable_rect(other)
+	var lowest := here.end.y - mini(here.end.y, there.end.y) + 40.0
+	var highest := here.end.y - maxi(here.position.y, there.position.y) - _size.y
+	_cruise_altitude = clampf(_cruise_altitude, lowest, maxf(lowest, highest))
+	var border := here.end.x if _exit > 0 else here.position.x
+	var past := (_x + _size.x / 2.0 - border) * _exit
+	if absf(_altitude - _cruise_altitude) > 30.0 and past > -_size.x / 2.0:
+		_x -= (past + _size.x / 2.0) * _exit  # wait at the border until level
+	elif past >= 0.0:
+		_screen = other
+		_altitude += there.end.y - here.end.y
+		var next := _after
+		_after = ""
+		_start(next if next else "fly")
+
+
+func _screen_at(point: Vector2) -> int:
+	for screen in DisplayServer.get_screen_count():
+		if Rect2(DisplayServer.screen_get_position(screen), DisplayServer.screen_get_size(screen)).has_point(point):
+			return screen
+	return -1
+
+
+# ---- Picked up and thrown.
+
+## A press that moves far enough becomes a drag.
+func _notice_drag() -> void:
+	if _pressed and _state != "held" and Vector2(_pointer() - _press_at).length() > DRAG_FROM:
+		_pick_up()
+
+
+func _pick_up() -> void:
+	if _state == "leave":  # caught while on the way out
+		_hoard.away = false
+	_menu.hide()
+	_after = ""
+	_start("held")
+	_begin("pickup")
+	_voice.play("yelp")
+	_hop = 0.0
+	_angle = 0.0
+	_swing = 0.0
+	_squash = 0.0
+	_trail = []
+	_slack = Vector2(_pointer() - get_window().position) - _spot_in_window(GRIP)
+
+
+## A point of the rendered pictures, in the window, before any turning.
+func _spot_in_window(raw: Vector2) -> Vector2:
+	var spot := raw * NORMAL_SCALE * _menu.size_factor
+	if _direction > 0:
+		spot.x = _size.x - spot.x
+	return spot + Vector2(_margin, 0)
+
+
+func _hang(delta: float) -> void:
+	var pointer := Vector2(_pointer())
+	_trail.append([_time, pointer])
+	while _trail.size() > 2 and _time - _trail[0][0] > 0.1:
+		_trail.pop_front()
+	# The body trails behind the pointer, and swings when it stops.
+	var behind := clampf(_trail_speed().x * 0.0008, -0.75, 0.75)
+	_swing += ((behind - _angle) * 90.0 - _swing * 5.0) * delta
+	_angle = clampf(_angle + _swing * delta, -0.9, 0.9)
+	_slack = _slack.lerp(Vector2.ZERO, 1.0 - exp(-delta * 14.0))
+
+	var screen := _screen_at(pointer)
+	if screen >= 0:
+		_screen = screen
+	var area := DisplayServer.screen_get_usable_rect(_screen)
+	var corner := pointer - _slack - _spot_in_window(GRIP)
+	_x = corner.x + _margin
+	_altitude = maxf(area.end.y - _floor - corner.y, 0.0)
+	get_window().position = Vector2i(roundi(corner.x), roundi(area.end.y - _floor - _altitude))
+
+
+## Held by the tail, the body hangs a little in front. Swinging further that way would
+## lift it out of the window, so it goes less far.
+func _held_angle() -> float:
+	return _angle * (0.35 if _angle * _direction < 0.0 else 1.0)
+
+
+## The speed of the pointer over the last tenth of a second, or less.
+func _trail_speed(seconds := 0.1) -> Vector2:
+	var first := 0
+	while first < _trail.size() - 2 and _trail[-1][0] - _trail[first][0] > seconds + 0.001:
+		first += 1
+	if _trail.size() < 2 or _trail[-1][0] - _trail[first][0] < 0.005:
+		return Vector2.ZERO
+	return (_trail[-1][1] - _trail[first][1]) / (_trail[-1][0] - _trail[first][0])
+
+
+func _is_flicked() -> bool:
+	return (_trail_speed().length() > THROW and _trail_speed(0.035).length() > THROW * 0.8
+		and _trail[0][1].distance_to(_trail[-1][1]) > FLICK_LENGTH)
+
+
+func _let_go() -> void:
+	var speed := _trail_speed()
+	_angle = _held_angle()
+	if not _is_flicked():
+		_start("deliver" if _loot else "idle")
+		_begin("letgo")
+		return
+	_start("thrown")
+	_begin("tumble")
+	_speed = speed.normalized() * minf(speed.length(), THROWN_MOST)
+	_direction = 1 if _speed.x > 0.0 else -1
+	_spin = _direction * clampf(_speed.length() / 200.0, 7.0, 14.0)
+	_hits = 0
+	_middle = Vector2(get_window().position) + Vector2(_margin, 0) + _size / 2.0
+
+
+func _reach() -> float:
+	return TUMBLE_REACH * NORMAL_SCALE * _menu.size_factor
+
+
+## Tumbling through the air, or flat against the edge of the screen.
+func _hurtle(delta: float) -> void:
+	if _clip == "splat":
+		if _wall.x and _progress > 0.45:
+			_middle.y += 70.0 * delta  # slide down it
+		_squash = _splat_squash(_progress)
+		_follow_middle()
+		return
+	_squash = 0.0
+	_speed.y += (FALL_GRAVITY if _hits else THROWN_GRAVITY) * delta
+	_angle += _spin * delta
+	_middle += _speed * delta
+	var reach := _reach()
+	var bounds := Rect2(DisplayServer.screen_get_position(_screen), DisplayServer.screen_get_size(_screen))
+	var floor_y: float = DisplayServer.screen_get_usable_rect(_screen).end.y
+
+	# Sideways: on to the next screen, or into the outer edge.
+	var side := 1 if _speed.x > 0.0 else -1
+	var edge := bounds.end.x if side > 0 else bounds.position.x
+	if (_middle.x - edge) * side > -reach and _screen_at(Vector2(edge + 10.0 * side, _middle.y)) < 0:
+		_middle.x = edge - reach * side
+		if _hits == 0:
+			_hit(Vector2i(side, 0), edge)
+			return
+		_speed.x = 0.0
+	elif (_middle.x - edge) * side > 0.0:
+		_screen = maxi(_screen_at(Vector2(edge + 10.0 * side, _middle.y)), 0)
+		return
+	if _speed.y < 0.0 and _middle.y - reach < bounds.position.y and _screen_at(Vector2(_middle.x, bounds.position.y - 10.0)) < 0:
+		_middle.y = bounds.position.y + reach
+		if _hits == 0:
+			_hit(Vector2i(0, -1), bounds.position.y)
+			return
+		_speed.y = 0.0
+	elif _middle.y < bounds.position.y:
+		_screen = maxi(_screen_at(_middle), 0)
+	elif _speed.y > 0.0 and _middle.y + reach > floor_y:
+		_middle.y = floor_y - reach
+		if _hits == 0 and absf(_speed.x) > 700.0:  # skim off the floor, and on to the edge
+			_speed = Vector2(_speed.x * 0.9, -minf(absf(_speed.y) * 0.5, 500.0))
+			_voice.play("bonk")
+		else:
+			_land_in_a_heap()
+			return
+	_follow_middle()
+
+
+## Slams flat against an edge, which is at this position across the screen or down it.
+func _hit(wall: Vector2i, at: float) -> void:
+	_hits += 1
+	_wall = wall
+	_voice.play("bonk")
+	_begin("splat")
+	_squash = 0.0
+	if wall.x:
+		_direction = wall.x
+		_angle = 0.0
+		_middle.x = at - (_spot_in_window(WALL).x - _margin - _size.x / 2.0)
+	else:
+		_direction = -1
+		_angle = PI / 2.0
+		_middle.y = at + _size.y / 2.0
+	_follow_middle()
+
+
+func _land_in_a_heap() -> void:
+	_voice.play("bonk")
+	_begin("dazed")
+	_angle = 0.0
+	_squash = 0.45
+	var area := DisplayServer.screen_get_usable_rect(_screen)
+	_x = clampf(_middle.x - _size.x / 2.0, area.position.x, area.end.x - _size.x)
+	_altitude = 0.0
+	get_window().position = Vector2i(roundi(_x - _margin), roundi(area.end.y - _floor))
+
+
+func _follow_middle() -> void:
+	var corner := _middle - _size / 2.0
+	_x = corner.x
+	_altitude = DisplayServer.screen_get_usable_rect(_screen).end.y - _floor - corner.y
+	get_window().position = Vector2i(roundi(corner.x - _margin), roundi(corner.y))
+
+
+## Squashed flat on impact, quivering, then filling out again.
+func _splat_squash(t: float) -> float:
+	if t < 0.07:
+		return 0.62 * t / 0.07
+	var settled := lerpf(0.52, 0.15, smoothstep(0.5, 1.0, t))
+	return settled + 0.1 * cos((t - 0.07) * 45.0) * exp(-(t - 0.07) * 7.0)
 
 
 ## Whether no other screen shows this part of the desktop.
@@ -706,11 +1052,12 @@ func _beside_hoard(gap: float) -> float:
 
 func _on_hoard_poked() -> void:
 	# Not while away or carrying something, nor when already on the way.
-	if _loot or _state in ["fetch", "blast", "leave", "away"] or (_state == "go" and _then == "blast"):
+	if _loot or _state in ["fetch", "blast", "leave", "away", "held", "thrown"] or (_state == "visit" and _after == "guard") or (_state == "go" and _then == "blast"):
 		return
 	_voice.play("growl")
 	_start("guard")
-	_cruise_altitude = 70.0  # no time to climb
+	if _state == "go":
+		_cruise_altitude = 70.0  # no time to climb
 
 
 func _go(x: float, facing: int, then: String) -> void:
@@ -723,6 +1070,8 @@ func _go(x: float, facing: int, then: String) -> void:
 
 
 func _next_state() -> String:
+	if _loot:
+		return "deliver"
 	match _state:
 		"walk", "idle":
 			return _pick_next(HABITS[_menu.chaos][_state])
@@ -741,6 +1090,8 @@ func _pick_next(weights: Dictionary) -> String:
 		if activity == "fire" and not _has_room_for_fire():
 			continue
 		if activity == "fetch" and (_hoard.is_full() or not _free_edges()):
+			continue
+		if activity == "visit" and _neighbour(-1) < 0 and _neighbour(1) < 0:
 			continue
 		if activity == "steal" and not _can_steal():
 			continue
@@ -763,6 +1114,14 @@ func _has_room_for_fire() -> bool:
 
 
 func _start(state: String) -> void:
+	if state in ["nest", "guard", "deliver", "fetch"] and _screen != _home:
+		_after = state
+		state = "visit" if _way_home() else "idle"
+	elif state != "visit":
+		_after = ""
+	if state == "deliver":
+		_go(_beside_hoard(0.0), HOARD_SIDE, "drop")
+		return
 	if state == "nest":
 		_go(_hoard_middle() - _size.x / 2.0, 0, "circle")
 		return
@@ -773,7 +1132,7 @@ func _start(state: String) -> void:
 		_has_pointer = false
 		_steal_left = CHASE_SECONDS
 		_steal_rest = STEAL_REST
-		_hotkey.watch(state == "steal")
+		_hotkey.watch(state == "steal" or _menu.visible)
 	_state = state
 	var lasts: Vector2 = DURATIONS.get(state, Vector2.ZERO)
 	_state_left = randf_range(lasts.x, lasts.y)
@@ -783,9 +1142,12 @@ func _start(state: String) -> void:
 		var edges := _free_edges()
 		_exit = edges.pick_random() if edges else HOARD_SIDE
 		_away_left = AWAY_SECONDS
+	if state == "visit":
+		var sides: Array = [-1, 1].filter(func(side: int) -> bool: return _neighbour(side) >= 0)
+		_exit = _way_home() if _after else (sides.pick_random() if sides else 0)
 	# A turn asked for earlier, such as by pottering, is no longer wanted.
 	_wants_turn = state in ["walk", "fly"] and randf() < 0.3
-	if state in ["fly", "fetch", "go"]:
+	if state in ["fly", "fetch", "go", "visit"]:
 		var area := DisplayServer.screen_get_usable_rect(_screen)
 		var highest := maxf(area.size.y - get_window().size.y, 0.0)
 		_cruise_altitude = minf(randf_range(120.0, 400.0), highest)
@@ -816,14 +1178,40 @@ func _show() -> void:
 	_sprite.texture = _frames[animation][picked[1]]
 	_sprite.flip_h = mirrored
 	_sprite.centered = false
-	_sprite.position = Vector2(_margin, -hop)
+	# Turned and squashed about the point that stays put: where Bramble is held or
+	# touching something.
+	var art := NORMAL_SCALE * _menu.size_factor
+	var pivot := Vector2(MIDDLE.x, _floor / art)
+	if animation in ["pickup", "held", "letgo"]:
+		pivot = GRIP
+	elif animation == "tumble":
+		pivot = MIDDLE
+	elif animation == "splat":
+		pivot = WALL
+	var spot := pivot * art
+	if mirrored:
+		spot.x = _size.x - spot.x
+	_sprite.offset = -spot / _ratio
+	_sprite.position = spot + Vector2(_margin, -hop)
+	_sprite.scale = Vector2(1.0 - _squash, 1.0 + _squash * 0.15) * _ratio
+	if animation == "splat":
+		_sprite.position = Vector2(_sprite.position.x, _size.y / 2.0) if _wall.x else Vector2(_margin + _size.x / 2.0, 1.0)
+	elif _squash:  # squashed downwards, by landing
+		_sprite.scale = Vector2(1.0 + _squash * 0.3, 1.0 - _squash) * _ratio
+	var angle := _held_angle() if _state == "held" else _angle
+	_sprite.rotation = angle
 
 	_loot_sprite.visible = _loot != ""
 	if _loot:
 		_loot_sprite.texture = _hoard.texture(_loot)
 		_loot_sprite.scale = Vector2.ONE * _hoard.PIECE / _loot_sprite.texture.get_width()
-		_loot_sprite.position = _mouth()[0] + Vector2(0, 5.0 - hop)
+		_loot_sprite.position = _sprite.position + ((_mouth()[0] - spot - Vector2(_margin, 0)) * _sprite.scale / _ratio).rotated(angle) + Vector2(0, 5.0)
 		_loot_sprite.rotation = sin(_time * 6.0) * 0.2
+
+	_stars.visible = animation == "dazed" and _progress > 0.05 and _progress < 0.34
+	if _stars.visible:
+		var crown: Vector2 = _mouths["dazed"][picked[1]][2]
+		_stars.position = Vector2((_size.x - crown.x if mirrored else crown.x) + _margin, crown.y - 2.0)
 
 	var asleep := animation == "coiled" and _state == "sleep"
 	for i in _snores.size():
@@ -862,6 +1250,8 @@ func _set_shape(animation: String, mirrored: bool) -> void:
 	if animation == "fire":
 		for corner: Vector2 in [Vector2(-_margin, 0), Vector2(-_margin, _size.y), Vector2(_size.x * 0.3, _size.y)]:
 			points.append(Vector2(_size.x - corner.x if mirrored else corner.x, corner.y))
+	if animation in LOOSE:
+		points = [Vector2(-_margin, 0), Vector2(_size.x + _margin, 0), _size + Vector2(_margin, 0), Vector2(-_margin, _size.y)]
 	for i in points.size():
 		points[i].x += _margin
 	get_window().mouse_passthrough_polygon = Geometry2D.convex_hull(points)
@@ -882,15 +1272,27 @@ func _add_snores() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_LEFT:
-			_voice.play("chirp")
-			if _state in ["potter", "circle", "sleep"]:
-				_start("idle")
-			elif _clip in ["idle", "walk"]:
-				_hop = 0.4
-		elif event.button_index == MOUSE_BUTTON_RIGHT:
-			_menu.open(DisplayServer.mouse_get_position(), DisplayServer.screen_get_usable_rect(_screen))
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_press_at = _pointer()
+		elif _state == "held":
+			_let_go()
+		elif _pressed:
+			_click()
+		_pressed = event.pressed
+	elif event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_RIGHT and _state != "held":
+			_open_menu(DisplayServer.mouse_get_position())
+
+
+func _click() -> void:
+	if _state == "thrown":
+		return
+	_voice.play("chirp")
+	if _state in ["potter", "circle", "sleep"]:
+		_start("idle")
+	elif _clip in ["idle", "walk"]:
+		_hop = 0.4
 
 
 func _save_snapshot() -> void:

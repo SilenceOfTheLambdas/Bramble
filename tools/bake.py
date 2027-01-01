@@ -876,6 +876,7 @@ LIPS = [(-1.0, 0.195), (-0.869, 0.195), (-0.835, 0.235), (-0.80, 0.2515), (-0.74
         (-0.682, 0.235), (-0.668, 0.228), (-0.657, 0.24), (-0.656, 0.276), (-0.633, 0.302)]  # dips round the fang
 HINGE = Vector((0, -0.635, 0.29))
 MOUTH, AHEAD = Vector((0, -0.85, 0.20)), Vector((0, -1.1, 0.13))
+CROWN = Vector((0, -0.62, 0.56))  # just above the head
 mouths = {}
 
 
@@ -907,14 +908,34 @@ def open_mouth(degrees):
 
 
 def note_mouth(name):
-    """Where the mouth is on the picture, and a point ahead of it for the direction."""
+    """Where the mouth is on the picture, a point ahead of it for the direction, and the
+    top of the head."""
     bpy.context.view_layer.update()
     turned = rig.matrix_world @ rig.pose.bones["head"].matrix @ rig.data.bones["head"].matrix_local.inverted()
-    spots = [world_to_camera_view(scene, scene.camera, turned @ p) for p in (MOUTH, AHEAD)]
+    spots = [world_to_camera_view(scene, scene.camera, turned @ p) for p in (MOUTH, AHEAD, CROWN)]
     mouths.setdefault(name, []).append([round(c, 1) for q in spots for c in (q.x * PIXELS[0], (1 - q.y) * PIXELS[1])])
 
 
-def animation(name, count, pose_at, wing_at, yaw_at=lambda i: 0.0, shut=lambda i: False, tilt_at=None, jaw_at=None):
+# The bump on a bumped head: a lump that grows out of the crown.
+bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, radius=1.0)
+bump = bpy.context.object
+bpy.ops.object.shade_smooth()
+bump.data.materials.append(flat_material("bump", (214, 122, 104)))
+bump.data.materials.append(ink)
+bump.parent, bump.parent_type, bump.parent_bone = rig, "BONE", "head"
+bump.matrix_parent_inverse = (rig.data.bones["head"].matrix_local
+                              @ Matrix.Translation((0, rig.data.bones["head"].length, 0))).inverted()
+outline(bump, 0.26)  # in the sphere's own units
+bump.hide_render = True
+
+
+def show_bump(size):
+    bump.hide_render = size < 0.02
+    bump.location = Vector((0.04, -0.63, 0.46 + 0.05 * size))
+    bump.scale = Vector((0.075, 0.075, 0.125)) * max(size, 0.02)
+
+
+def animation(name, count, pose_at, wing_at, yaw_at=lambda i: 0.0, shut=lambda i: False, tilt_at=None, jaw_at=None, hold_at=None, bump_at=None):
     if not wanted(name):
         return
     body.hide_render = True
@@ -925,13 +946,19 @@ def animation(name, count, pose_at, wing_at, yaw_at=lambda i: 0.0, shut=lambda i
             roll, rise = tilt_at(i)
             rig.rotation_euler.y = math.radians(roll)
             rig.location.z += rise
+        if hold_at:  # tip the whole dragon, nose up, about one point and put that point somewhere
+            pitch, point, place = hold_at(i)
+            rig.rotation_euler.x = math.radians(-pitch)
+            rig.location = Vector(place) - rig.rotation_euler.to_matrix() @ Vector(point)
         show_wings(wing_at(i))
         close_eyes(shut(i))
+        show_bump(bump_at(i) if bump_at else 0.0)
         if jaw_at:
             open_mouth(jaw_at(i))
         note_mouth(name)
         snap(scene, name, i)
     clear_wings()
+    show_bump(0.0)
     if jaw_at:
         open_mouth(0)
     body.hide_render = False
@@ -1087,6 +1114,127 @@ turning("turn", 28, 1, False)
 turning("turnback", 28, -1, False)
 turning("flyturn", 28, 1, True)
 turning("flyturnback", 28, -1, True)
+
+# ---- Picked up, thrown and bumped. In the air the app turns the whole picture, so
+# ---- these keep one point in place: the tail when held, and the middle in a tumble.
+TAIL, HELD_AT = (0, 0.62, -0.42), (0, 0.32, 0.94)
+MIDRIFF, CENTRE = (0, -0.12, -0.16), (0, 0.0, FLOOR - BELOW + HEIGHT / 2)
+HANG = -80  # degrees nose-up when held by the tail: nearly straight down
+
+
+def limbs(world, kind, side, upper, lower, end, out=0.0):
+    names = ("arm1", "arm2", "paw") if kind == "arm" else ("leg1", "leg2", "foot")
+    sign = 1 if side == "L" else -1
+    for name, angle in zip(names, (upper, lower, end)):
+        world[f"{name}.{side}"] = rot("Y", -out * sign) @ rot("X", angle)
+
+
+def by_tail(phase):
+    """Hanging upside down by the tail, looking about and waving all four paws."""
+    t = phase * math.tau
+    world = {}
+    for kind, side, offset in OFFSETS:
+        a, b = math.sin(t + offset * math.tau), math.sin(t + offset * math.tau - 1.1)
+        limbs(world, kind, side, -42 + 20 * a, -52 + 22 * b, -40 + 20 * b)
+    world["neck1"], world["neck2"] = rot("X", 10), rot("X", 24 + 5 * math.sin(t))
+    world["head"] = rot("Z", 16 * math.sin(t)) @ rot("X", 44 + 6 * math.sin(t - 0.6))
+    for i, name in enumerate(("tail1", "tail2", "tail3")):
+        world[name] = rot("X", (-4, 2, 14)[i])
+    return posed(world)
+
+
+def flailing(phase):
+    """Head over heels: legs splayed and wheeling, tail curled round."""
+    t = phase * math.tau
+    world = {}
+    for kind, side, offset in OFFSETS:
+        a = math.sin(t + offset * math.tau)
+        b = math.cos(t + offset * math.tau)
+        out = 1 if side == "L" else -1
+        upper, lower, end = (("arm1", "arm2", "paw") if kind == "arm" else ("leg1", "leg2", "foot"))
+        lean = -34 if kind == "arm" else 30
+        world[f"{upper}.{side}"] = rot("Y", -16 * out) @ rot("X", lean + 24 * a)
+        world[f"{lower}.{side}"] = rot("Y", -10 * out) @ rot("X", lean + 26 * b)
+        world[f"{end}.{side}"] = rot("X", lean + 40 * b)
+    world["neck1"], world["neck2"] = rot("X", -6), rot("X", -4 + 5 * math.sin(t))
+    world["head"] = rot("X", -8 + 8 * math.sin(t - 0.8))
+    for i, name in enumerate(("tail1", "tail2", "tail3")):
+        world[name] = rot("X", 22 + i * 30 + 8 * math.sin(t - i * 0.8))
+    return posed(world)
+
+
+def flattened():
+    """Belly to the wall, spread out along it; the app squashes the picture."""
+    world = {}
+    for kind, side, _ in OFFSETS:
+        out = 1 if side == "L" else -1
+        upper, lower, end = (("arm1", "arm2", "paw") if kind == "arm" else ("leg1", "leg2", "foot"))
+        lean = -62 if kind == "arm" else 48
+        far = 1.0 if side == "L" else 0.72
+        world[f"{upper}.{side}"] = rot("Y", -12 * out) @ rot("X", lean * far)
+        world[f"{lower}.{side}"] = rot("X", lean * 1.15 * far)
+        world[f"{end}.{side}"] = rot("X", lean * 0.4)
+    world["neck1"], world["neck2"], world["head"] = rot("X", -4), rot("X", 6), rot("X", 30)
+    for i, name in enumerate(("tail1", "tail2", "tail3")):
+        world[name] = rot("X", (4, 2, -14)[i])
+    return posed(world)
+
+
+def mixed_hold(a, b, w):
+    """Between two ways of holding: pitch, point and place. Half way, when the dragon
+    is at its longest, it is moved over to keep the nose in the picture."""
+    over = Vector((0, 0.24 * 4 * w * (1 - w), 0))
+    return (a[0] + (b[0] - a[0]) * w, Vector(a[1]).lerp(Vector(b[1]), w), Vector(a[2]).lerp(Vector(b[2]), w) + over)
+
+
+HOLD = (HANG, TAIL, HELD_AT)
+ON_FOOT = (0, TAIL, TAIL)
+AIRBORNE = (0, TAIL, Vector(TAIL) + Vector((0, 0, fly(0.0)[1])))
+
+
+def drooping(phase):
+    return opening(0.35 + 0.12 * math.sin(phase * math.tau))
+
+
+animation("pickup", 8, lambda i: blend(stand, by_tail(0.0), ease((i + 1) / 9)),
+          lambda i: opening(0.35 * ease((i + 1) / 9)),
+          hold_at=lambda i: mixed_hold(ON_FOOT, HOLD, ease((i + 1) / 9)))
+animation("held", 24, lambda i: by_tail(i / 24), lambda i: drooping(i / 24),
+          hold_at=lambda i: HOLD, shut=lambda i: i in (17, 18))
+# Let go gently: the wings open and the flight takes over.
+animation("letgo", 10, lambda i: blend(by_tail(0.0), fly(0.0), ease((i + 1) / 11)),
+          lambda i: opening(0.35 + 0.65 * ease((i + 1) / 11)),
+          yaw_at=lambda i: FLY_YAW * ease((i + 1) / 11),
+          hold_at=lambda i: mixed_hold(HOLD, AIRBORNE, ease((i + 1) / 11)))
+animation("tumble", 16, lambda i: flailing(i / 16), lambda i: opening(0.45 + 0.25 * math.sin(i / 16 * math.tau)),
+          hold_at=lambda i: (0, MIDRIFF, CENTRE), jaw_at=lambda i: 20)
+animation("splat", 1, lambda i: flattened(), lambda i: opening(0.3), shut=lambda i: True,
+          hold_at=lambda i: (90, MIDRIFF, CENTRE))
+
+# ---- Down in a heap, quickly up, a hard shake of the head, and a glare at the viewer. --
+DAZED = 60
+HEAP = lying(1.0)
+HEAP[0].update({"neck1": rot("X", 74), "neck2": rot("X", 84), "head": rot("X", 12)})  # chin on the floor
+GROGGY = braced(0.0, -0.09, 10, 16, 4)
+
+
+def grumpy(i):
+    t = leap(i, DAZED)
+    total, lift, grow = through([(0, HEAP), (0.14, HEAP), (0.28, GROGGY), (0.46, stand), (1, stand)], t)
+    total = dict(total)
+    shake = along([(0.28, 0), (0.33, 1), (0.44, 0.8), (0.52, 0)], t) * math.sin((t - 0.28) * math.tau * 14)
+    glare = along([(0.52, 0), (0.62, 1), (0.88, 1), (1, 0)], t)
+    for name, share, look in (("neck1", 0.25, 0.1), ("neck2", 0.6, 0.4), ("head", 1.0, 1.0)):
+        shaken = rot("Z", 42 * share * shake) @ rot("Y", 14 * share * shake)
+        total[name] = rot("Z", 52 * look * glare) @ rot("X", 10 * look * glare) @ shaken @ total[name]
+    return total, lift, grow
+
+
+animation("dazed", DAZED, grumpy,
+          lambda i: opening(along([(0, 0.42), (0.28, 0.2), (0.5, 0), (0.62, 0.3), (0.88, 0.3), (1, 0)], leap(i, DAZED))),
+          yaw_at=lambda i: along([(0, 26), (0.9, 26), (1, 0)], leap(i, DAZED)),
+          shut=lambda i: leap(i, DAZED) < 0.2 or 0.28 < leap(i, DAZED) < 0.5,
+          bump_at=lambda i: along([(0.05, 0), (0.15, 1.25), (0.2, 1), (0.84, 1), (0.98, 0)], leap(i, DAZED)))
 
 # ---- Curling up to sleep: the posed dragon is bent round into a ring. ----------
 CURVE = 3.5  # radians of bend per unit of length when fully curled

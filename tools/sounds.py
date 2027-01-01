@@ -108,8 +108,22 @@ def growl():
     return np.tanh(1.4 * voice * rough) * curve(t, (0, 0), (0.12, 0.8), (0.4, 1), (0.95, 0))
 
 
+def yelp():
+    t = times(0.26)
+    pitch = curve(t, (0, 520), (0.06, 1180), (0.26, 640)) * (1 + 0.02 * np.sin(2 * np.pi * 40 * t))
+    return buzz(pitch, 5) * curve(t, (0, 0), (0.015, 1), (0.14, 0.7), (0.26, 0))
+
+
+def bonk():
+    t = times(0.5)
+    thud = np.sin(2 * np.pi * np.cumsum(curve(t, (0, 190), (0.1, 75), (0.5, 60))) / RATE) * np.exp(-t * 14)
+    knock = band(noise(t), 900, 1.2) * np.exp(-t * 70) * 1.5
+    wobble = np.sin(2 * np.pi * np.cumsum(430 + 60 * np.sin(2 * np.pi * 15 * t)) / RATE) * np.exp(-t * 9) * 0.3
+    return thud + knock + wobble
+
+
 OUT.mkdir(parents=True, exist_ok=True)
-for make in (flap, inhale, roar, clink, snore, chirp, growl):
+for make in (flap, inhale, roar, clink, snore, chirp, growl, yelp, bonk):
     sound = make()
     sound = sound - sound.mean()
     edge = int(0.004 * RATE)  # no clicks at either end
