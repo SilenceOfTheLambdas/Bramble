@@ -40,6 +40,11 @@ into the pictures in `art/frames`. To change the look or a movement, edit
 blender --background --factory-startup --python tools/bake.py -- bramble.glb art/frames
 ```
 
+## Sounds
+
+The sounds are made from scratch by `tools/sounds.py`; `voice.gd` sets how loud each one is
+and when it plays. Run the script again after changing it, with any Python that has numpy.
+
 ## The hotkey
 
 Godot cannot hear keys while another app is in use, so `helpers/hotkey.exe` does it. It asks
@@ -55,7 +60,7 @@ Windows for that one combination only, and ends when Bramble does. To rebuild it
 - [x] The hoard: fetching, nesting and guarding
 - [x] Right-click menu: chaos, size, sound, quit
 - [x] "Go away" hotkey
-- [ ] Sounds
+- [x] Sounds
 - [ ] Cursor theft (lowest priority)
 - [ ] Packaging: Windows, then Linux
 

@@ -3,6 +3,7 @@ extends Window
 ## It is only a drawing, and is remembered between runs.
 
 signal poked
+signal landed
 
 const KINDS := ["coin", "coin", "coin", "ruby", "sapphire", "goblet", "crown", "ring"]
 ## How many pieces fit in each row, from the floor up.
@@ -81,6 +82,8 @@ func add(kind: String, from: Vector2) -> void:
 func _process(delta: float) -> void:
 	if _toss < TOSS_SECONDS:
 		_toss = minf(_toss + delta, TOSS_SECONDS)
+		if _toss == TOSS_SECONDS:
+			landed.emit()
 		_refresh()
 
 

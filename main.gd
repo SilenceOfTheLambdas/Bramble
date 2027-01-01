@@ -77,6 +77,7 @@ var _margin := 0.0
 var _walk_speed := 0.0
 var _menu := preload("res://menu.gd").new()
 var _hotkey := preload("res://hotkey.gd").new()
+var _voice := preload("res://voice.gd").new()
 ## Outlines and mouths as rendered, before scaling.
 var _raw := {}
 ## Outline of each animation in screen pixels, facing left.
@@ -127,6 +128,7 @@ func _ready() -> void:
 	_load_frames()
 	_screen = get_window().current_screen
 	add_child(_menu)
+	add_child(_voice)
 	_resize()
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	add_child(_sprite)
@@ -166,6 +168,7 @@ func _ready() -> void:
 	_menu.changed.connect(_on_menu_changed)
 	_menu.quit_chosen.connect(get_tree().quit)
 	_hoard.poked.connect(_on_hoard_poked)
+	_hoard.landed.connect(_voice.play.bind("clink"))
 	_hoard.visibility_changed.connect(_stay_in_front)
 	add_child(_hoard)
 	_stay_in_front()
@@ -209,6 +212,7 @@ func _resize() -> void:
 			_mouths[animation].append(PackedVector2Array([Vector2(spot[0], spot[1]) * art, Vector2(spot[2], spot[3]) * art]))
 	_floor = _lowest("idle") - 5.0 * art
 	_sprite.scale = Vector2.ONE * _ratio
+	_voice.pitch = 1.0 / sqrt(_menu.size_factor)
 	_flames.scale = Vector2.ONE * _ratio
 	_flames.put_out()
 	_shape_key = ""
@@ -234,7 +238,14 @@ func _process(delta: float) -> void:
 		return
 	_time += delta
 	_hop = maxf(_hop - delta, 0.0)
+	var clip := _clip
+	var before := _progress
 	_play(delta)
+	if _clip == clip:
+		if _clip != "coiled" or _state == "sleep":
+			_voice.follow(_clip, before, _progress)
+	elif clip == "coiled":
+		_voice.stop("snore")
 	_move(delta)
 	if _clip == "fire":
 		_breathe_fire(delta)
@@ -611,6 +622,7 @@ func _on_hoard_poked() -> void:
 	# Not while away or carrying something, nor when already on the way.
 	if _loot or _state in ["fetch", "blast", "leave", "away"] or (_state == "go" and _then == "blast"):
 		return
+	_voice.play("growl")
 	_start("guard")
 	_cruise_altitude = 70.0  # no time to climb
 
@@ -779,6 +791,7 @@ func _add_snores() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_LEFT:
+			_voice.play("chirp")
 			if _state in ["potter", "circle", "sleep"]:
 				_start("idle")
 			elif _clip in ["idle", "walk"]:
