@@ -22,6 +22,7 @@ var _chaos_slider := HSlider.new()
 var _size_slider := HSlider.new()
 var _sound_switch := CheckButton.new()
 var _quit := Button.new()
+var _hotkey_hint := Label.new()
 
 
 func _ready() -> void:
@@ -36,6 +37,9 @@ func _ready() -> void:
 	_sound_switch.text = "Sound"
 	_sound_switch.button_pressed = sound
 	rows.add_child(_sound_switch)
+	_hotkey_hint.add_theme_font_size_override("font_size", 12)
+	_hotkey_hint.visible = false
+	rows.add_child(_hotkey_hint)
 	_quit.text = "Quit"
 	rows.add_child(_quit)
 	_show_names()
@@ -51,6 +55,14 @@ func _ready() -> void:
 		sound = on
 		_apply())
 	_quit.pressed.connect(quit_chosen.emit)
+
+
+func show_hotkey(state: String) -> void:
+	_hotkey_hint.visible = true
+	if state == "ready":
+		_hotkey_hint.text = "Ctrl+Alt+B: send away or call back"
+	else:
+		_hotkey_hint.text = "Ctrl+Alt+B is taken by another app"
 
 
 ## Opens beside a point on the screen, kept inside the area given.

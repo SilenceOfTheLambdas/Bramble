@@ -13,6 +13,11 @@ const TOSS_SECONDS := 0.45
 
 var file := "user://hoard.cfg"
 var pieces: Array = []
+## Hidden while Bramble has been sent away.
+var away := false:
+	set(value):
+		away = value
+		_refresh()
 
 var _textures := {}
 var _canvas := Node2D.new()
@@ -80,7 +85,7 @@ func _process(delta: float) -> void:
 
 
 func _refresh() -> void:
-	visible = not pieces.is_empty()
+	visible = not pieces.is_empty() and not away
 	# Windows clips drawing to the click area, so open it up while a piece is falling.
 	var outline := PackedVector2Array([Vector2.ZERO, Vector2(AREA.x, 0), Vector2(AREA), Vector2(0, AREA.y)])
 	if _toss >= TOSS_SECONDS and not pieces.is_empty():

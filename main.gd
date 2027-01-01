@@ -27,6 +27,8 @@ const RUSH_TROT := 3.2
 const RUSH_FLIGHT := 2.6
 const RUSH_FLAPS := 1.6
 const RUSH_MOVES := 1.8
+## Sent away, Bramble shoots off upwards, so that it is gone within a few seconds.
+const LEAVING_CLIMB := 5.0
 ## How close counts as being there.
 const NEAR := 16.0
 ## The corner that the hoard is in: 1 is right, -1 is left.
@@ -74,6 +76,7 @@ var _ratio := 1.0
 var _margin := 0.0
 var _walk_speed := 0.0
 var _menu := preload("res://menu.gd").new()
+var _hotkey := preload("res://hotkey.gd").new()
 ## Outlines and mouths as rendered, before scaling.
 var _raw := {}
 ## Outline of each animation in screen pixels, facing left.
@@ -147,6 +150,7 @@ func _ready() -> void:
 				_progress += 1.0 / 60.0 / MOVES["fire"]
 				_breathe_fire(1.0 / 60.0)
 		_hoard.free()
+		_hotkey.free()
 		_show()
 		_save_snapshot()
 		return
@@ -156,6 +160,9 @@ func _ready() -> void:
 	_x = area.end.x - _size.x - 40
 	window.position = Vector2i(int(_x - _margin), roundi(area.end.y - _floor))
 	_hoard.position = Vector2i(area.end.x - _hoard.size.x if HOARD_SIDE > 0 else area.position.x, area.end.y - _hoard.size.y)
+	_hotkey.pressed.connect(_on_hotkey)
+	_hotkey.settled.connect(_menu.show_hotkey)
+	add_child(_hotkey)
 	_menu.changed.connect(_on_menu_changed)
 	_menu.quit_chosen.connect(get_tree().quit)
 	_hoard.poked.connect(_on_hoard_poked)
@@ -223,6 +230,8 @@ func _lowest(animation: String) -> float:
 func _process(delta: float) -> void:
 	if _snapshot_path:
 		return
+	if _state == "away":
+		return
 	_time += delta
 	_hop = maxf(_hop - delta, 0.0)
 	_play(delta)
@@ -272,7 +281,7 @@ func _breathe_fire(delta: float) -> void:
 
 ## Somebody touched the treasure.
 func _rushing() -> bool:
-	return (_state == "go" and _then == "blast") or (_state == "blast" and _clip != "fire")
+	return _state == "leave" or (_state == "go" and _then == "blast") or (_state == "blast" and _clip != "fire")
 
 
 func _fly_speed() -> float:
@@ -280,6 +289,8 @@ func _fly_speed() -> float:
 
 
 func _climb_speed() -> float:
+	if _state == "leave":
+		return CLIMB_SPEED * LEAVING_CLIMB
 	return CLIMB_SPEED * (RUSH_FLIGHT if _rushing() else 1.0)
 
 
@@ -352,7 +363,7 @@ func _leave_standing() -> void:
 			_begin("settle")
 		"fire", "blast":
 			_begin("fire")
-		"fetch":
+		"fetch", "leave":
 			_begin("takeoff")
 		"drop":
 			_hoard.add(_loot, Vector2(get_window().position) + _loot_sprite.position)
@@ -468,7 +479,7 @@ func _move(delta: float) -> void:
 
 	# Turning waits for the right moment in the step or wingbeat, so ask early.
 	var ahead := (_x - left_edge) if _direction < 0 else (right_edge - _x)
-	if _state == "fetch":
+	if _state == "fetch" or (_state == "leave" and _exit):
 		_wants_turn = _direction != _exit
 	elif _state == "go":
 		if _clip == "fly":
@@ -477,8 +488,11 @@ func _move(delta: float) -> void:
 		_wants_turn = true
 	elif _clip == "fly" and ahead < FLY_SPEED * (1.0 / FLAPS_PER_SECOND + 0.4):
 		_wants_turn = true
-	if inside and _state != "fetch":
+	if inside and _state != "fetch" and not (_state == "leave" and _exit):
 		_x = clampf(_x, left_edge, right_edge)
+	if _state == "leave" and _clip.begins_with("fly") and _is_gone():
+		_vanish()
+		return
 	window.position = Vector2i(roundi(_x - _margin), roundi(area.end.y - _floor - _altitude))
 
 
@@ -490,12 +504,69 @@ func _stays_up() -> bool:
 		var inside := _x >= area.position.x and _x <= area.end.x - _size.x
 		var run := _altitude * FLY_SPEED / CLIMB_SPEED + (150.0 if _rushing() else 90.0)
 		_coming_down = inside and (absf(ahead) < 200.0 or (ahead > 0.0 and ahead < run))
-	return _state in ["fly", "fetch"] or (_state == "go" and not _coming_down)
+	return _state in ["fly", "fetch", "leave"] or (_state == "go" and not _coming_down)
 
 
 func _is_out_of_sight() -> bool:
 	var area := DisplayServer.screen_get_usable_rect(_screen)
 	return _x < area.position.x - _size.x - 20.0 or _x > area.end.x + 20.0
+
+
+## Sends Bramble and the treasure away, or calls them back.
+func _on_hotkey() -> void:
+	match _state:
+		"away":
+			_come_back()
+		"leave":  # changed your mind
+			_hoard.away = false
+			_start("fly")
+		_:
+			_menu.hide()
+			_hoard.away = true
+			_start("leave")
+			var edges := _free_edges()
+			_exit = 0
+			if edges:
+				_exit = _direction if _direction in edges else edges[0]
+			# Right off the top, unless there is another screen up there.
+			var area := DisplayServer.screen_get_usable_rect(_screen)
+			_cruise_altitude = area.size.y + (100.0 if _is_top_free() else -_size.y)
+
+
+func _is_top_free() -> bool:
+	var area := DisplayServer.screen_get_usable_rect(_screen)
+	return _is_clear(Rect2i(area.position.x, area.position.y - 210, area.size.x, 200))
+
+
+func _is_gone() -> bool:
+	return _is_out_of_sight() or _altitude >= _cruise_altitude and (_is_top_free() or _exit == 0)
+
+
+func _vanish() -> void:
+	_state = "away"
+	_sprite.visible = false
+	_loot_sprite.visible = false
+	var area := DisplayServer.screen_get_usable_rect(_screen)
+	get_window().position = area.position - get_window().size - Vector2i(50, 50)
+
+
+func _come_back() -> void:
+	var area := DisplayServer.screen_get_usable_rect(_screen)
+	var edges := _free_edges()
+	var side: int = edges.pick_random() if edges else HOARD_SIDE
+	_x = area.position.x - _size.x - 20.0 if side < 0 else area.end.x + 20.0
+	if not edges:
+		_x = clampf(_x, area.position.x, area.end.x - _size.x)
+	_direction = -side
+	_altitude = 200.0
+	_sprite.visible = true
+	_hoard.away = false
+	_begin("fly")
+	if _loot:  # it was carrying something when it was sent away
+		_go(_beside_hoard(0.0), HOARD_SIDE, "drop")
+	else:
+		_go(randf_range(area.position.x + 250.0, area.end.x - _size.x - 250.0), 0, "idle")
+	_cruise_altitude = 200.0
 
 
 ## The screen edges with no other screen beyond them, where Bramble can vanish.
@@ -504,13 +575,17 @@ func _free_edges() -> Array[int]:
 	var free: Array[int] = []
 	for side: int in [-1, 1]:
 		var beyond := Rect2i(area.end.x + 10 if side > 0 else area.position.x - 210, area.position.y, 200, area.size.y)
-		var clear := true
-		for other in DisplayServer.get_screen_count():
-			if other != _screen and beyond.intersects(Rect2i(DisplayServer.screen_get_position(other), DisplayServer.screen_get_size(other))):
-				clear = false
-		if clear:
+		if _is_clear(beyond):
 			free.append(side)
 	return free
+
+
+## Whether no other screen shows this part of the desktop.
+func _is_clear(part: Rect2i) -> bool:
+	for other in DisplayServer.get_screen_count():
+		if other != _screen and part.intersects(Rect2i(DisplayServer.screen_get_position(other), DisplayServer.screen_get_size(other))):
+			return false
+	return true
 
 
 func _come_back_with_loot() -> void:
@@ -534,7 +609,7 @@ func _beside_hoard(gap: float) -> float:
 
 func _on_hoard_poked() -> void:
 	# Not while away or carrying something, nor when already on the way.
-	if _loot or _state in ["fetch", "blast"] or (_state == "go" and _then == "blast"):
+	if _loot or _state in ["fetch", "blast", "leave", "away"] or (_state == "go" and _then == "blast"):
 		return
 	_start("guard")
 	_cruise_altitude = 70.0  # no time to climb

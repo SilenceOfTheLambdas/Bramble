@@ -18,6 +18,7 @@ Needs [Godot 4.8](https://godotengine.org/). From this folder:
 - **Left-click** the dragon to make it hop, or to wake it up.
 - **Left-click** the treasure to make the dragon come and defend it.
 - **Right-click** the dragon for a menu: chaos (calm, mildly annoying or full menace), size, sound and quit.
+- **Ctrl+Alt+B**, in any app, sends the dragon and its treasure away, or calls them back (Windows only).
 
 To start with a particular activity (`idle`, `walk`, `sleep`, `fly`, `fire`, `fetch`, `nest` or `guard`), add `-- --state fly`. `sleep` plays the whole bedtime routine: a short wander, a circle on the spot, then curling up.
 
@@ -39,6 +40,12 @@ into the pictures in `art/frames`. To change the look or a movement, edit
 blender --background --factory-startup --python tools/bake.py -- bramble.glb art/frames
 ```
 
+## The hotkey
+
+Godot cannot hear keys while another app is in use, so `helpers/hotkey.exe` does it. It asks
+Windows for that one combination only, and ends when Bramble does. To rebuild it from
+`hotkey.cs`, run `helpers\build.ps1`.
+
 ## Plan
 
 - [x] Window test: transparent, always on top, click-through
@@ -47,7 +54,8 @@ blender --background --factory-startup --python tools/bake.py -- bramble.glb art
 - [x] Fire breathing
 - [x] The hoard: fetching, nesting and guarding
 - [x] Right-click menu: chaos, size, sound, quit
-- [ ] Controls: "go away" hotkey, sounds
+- [x] "Go away" hotkey
+- [ ] Sounds
 - [ ] Cursor theft (lowest priority)
 - [ ] Packaging: Windows, then Linux
 
