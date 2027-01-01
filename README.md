@@ -98,6 +98,9 @@ Then make the smaller copies in `art/small`, which are the ones Bramble loads:
 & C:\Projects\Godot_v4.8-stable_win64_console.exe --headless --path . --script tools/shrink.gd
 ```
 
+To stay light, Bramble loads each picture when it is first needed and keeps only the last 80. It
+draws only when something changes, and checks 30 times a second while still, 10 while sent away.
+
 ## Sounds
 
 The sounds are made from scratch by `tools/sounds.py`; `voice.gd` sets how loud each one is

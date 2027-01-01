@@ -93,6 +93,14 @@ const NEAR := 16.0
 ## The corner that the hoard is in: 1 is right, -1 is left.
 const HOARD_SIDE := 1
 const AWAY_SECONDS := 2.0
+## How many pictures to keep ready: more than the longest loop, so that loops load only once.
+const PICTURES_KEPT := 80
+## Frames a second while keeping still, and while sent away. Moving about, it is an even
+## share of the screen's own rate, near 60.
+const STILL_FPS := 30
+const AWAY_FPS := 10
+## Clips that are still enough for that, unless the window is moving.
+const STILL := ["idle", "coiled", "dangle", "view"]
 ## Before sleeping Bramble wanders a little, turns back, then circles on the spot.
 const POTTER_SECONDS := 7.0
 
@@ -138,7 +146,9 @@ const HABITS := [
 ## How long the quiet activities last, against DURATIONS.
 const PATIENCE := [1.6, 1.0, 0.5]
 
-var _frames := {}
+## How many pictures each animation has, and the ones loaded lately, oldest first.
+var _counts := {}
+var _pictures := {}
 ## Set by the size on the menu. "ratio" is against ART_SCALE, where distances were tuned.
 var _ratio := 1.0
 ## Empty room on both sides of the picture, for the flames.
@@ -240,6 +250,8 @@ var _time := 0.0
 var _hop := 0.0
 var _x := 0.0
 var _shape_key := ""
+## When the window last moved.
+var _moved_at := 0.0
 var _snapshot_path := ""
 
 
@@ -249,7 +261,7 @@ func _ready() -> void:
 	_menu.watch_with(_hotkey)
 	if not is_snapshot:
 		_settle_in()
-	_load_frames()
+	_read_frames()
 	_screen = get_window().current_screen
 	_home = _screen
 	add_child(_menu)
@@ -282,10 +294,11 @@ func _ready() -> void:
 		_save_snapshot()
 		return
 
+	# Draw only when something has changed.
+	OS.low_processor_usage_mode = true
 	var area := DisplayServer.screen_get_usable_rect(_screen)
-	var window := get_window()
 	_x = area.end.x - _size.x - 40
-	window.position = Vector2i(int(_x - _margin), roundi(area.end.y - _floor))
+	_place_window(Vector2i(int(_x - _margin), roundi(area.end.y - _floor)))
 	_hoard.position = Vector2i(area.end.x - _hoard.size.x if HOARD_SIDE > 0 else area.position.x, area.end.y - _hoard.size.y)
 	_hotkey.pressed.connect(_on_hotkey)
 	_hotkey.window_moved.connect(_on_window_moved)
@@ -351,14 +364,21 @@ func _open_menu(at: Vector2i) -> void:
 	_menu.open(at, DisplayServer.screen_get_usable_rect(maxi(screen, 0)), _state in ["away", "leave"])
 
 
-func _load_frames() -> void:
-	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://art/small/frames.json"))
-	for animation: String in data:
-		var textures: Array[Texture2D] = []
-		for i in int(data[animation].count):
-			textures.append(load("res://art/small/%s/%03d.png" % [animation, i]))
-		_frames[animation] = textures
-	_raw = data
+func _read_frames() -> void:
+	_raw = JSON.parse_string(FileAccess.get_file_as_string("res://art/small/frames.json"))
+	for animation: String in _raw:
+		_counts[animation] = int(_raw[animation].count)
+
+
+## A picture of an animation. Loading one takes about a millisecond, and all of them would
+## take up a few hundred megabytes, so only the latest are kept.
+func _picture(animation: String, i: int) -> Texture2D:
+	var path := "res://art/small/%s/%03d.png" % [animation, i]
+	if path not in _pictures:
+		if _pictures.size() >= PICTURES_KEPT:
+			_pictures.erase(_pictures.keys()[0])
+		_pictures[path] = load(path)
+	return _pictures[path]
 
 
 ## Fits everything to the size on the menu, keeping Bramble's middle where it was.
@@ -368,7 +388,7 @@ func _resize() -> void:
 	_margin = 130.0 * _ratio
 	_walk_speed = WALK_SPEED * art
 	var middle := _x + _size.x / 2.0
-	_size = (_frames["idle"][0].get_size() * _ratio).round()
+	_size = (_picture("idle", 0).get_size() * _ratio).round()
 	_x = middle - _size.x / 2.0
 	for animation: String in _raw:
 		var hull := PackedVector2Array()
@@ -412,6 +432,7 @@ func _lowest(animation: String) -> float:
 func _process(delta: float) -> void:
 	if _snapshot_path:
 		return
+	_set_frame_rate()
 	if _state == "away":
 		return
 	_time += delta
@@ -435,6 +456,27 @@ func _process(delta: float) -> void:
 	elif not _flames.is_out():
 		_flames.put_out()
 	_show()
+
+
+## Moving the window is slow, even to where it already is.
+func _place_window(at: Vector2i) -> void:
+	if at != get_window().position:
+		get_window().position = at
+		_moved_at = _time
+
+
+## Draws often only while it shows.
+func _set_frame_rate() -> void:
+	var rate := STILL_FPS
+	if _pressed or _state in ["held", "thrown"]:
+		rate = 0  # as often as the screen does
+	elif _menu.visible or (_state != "away" and (_clip not in STILL or _hop > 0.0 or _time - _moved_at < 0.5)):
+		var screen := DisplayServer.screen_get_refresh_rate(_screen)
+		rate = roundi(screen / maxf(roundf(screen / 60.0), 1.0)) if screen > 0.0 else 60
+	elif _state == "away":
+		rate = AWAY_FPS
+	if Engine.max_fps != rate:
+		Engine.max_fps = rate
 
 
 ## Among windows that are always on top, the last one set to be so is in front.
@@ -722,7 +764,7 @@ func _move(delta: float) -> void:
 		_hang(delta)
 		return
 	if _clip == "slip":  # hanging in the air for a moment
-		get_window().position = Vector2i(roundi(_x - _margin), roundi(DisplayServer.screen_get_usable_rect(_screen).end.y - _floor - _altitude))
+		_place_window(Vector2i(roundi(_x - _margin), roundi(DisplayServer.screen_get_usable_rect(_screen).end.y - _floor - _altitude)))
 		return
 	if _on_perch:
 		_ride_along(delta)
@@ -796,7 +838,7 @@ func _move(delta: float) -> void:
 	if _state == "leave" and _clip.begins_with("fly") and _is_gone():
 		_vanish()
 		return
-	window.position = Vector2i(roundi(_x - _margin), roundi(area.end.y - _floor - _altitude))
+	_place_window(Vector2i(roundi(_x - _margin), roundi(area.end.y - _floor - _altitude)))
 	if _has_pointer:
 		_pointer_put = Vector2i(_mouth_on_screen())
 		_put_pointer(_pointer_put)
@@ -925,7 +967,7 @@ func _vanish() -> void:
 	_sprite.visible = false
 	_loot_sprite.visible = false
 	var area := DisplayServer.screen_get_usable_rect(_screen)
-	get_window().position = area.position - get_window().size - Vector2i(50, 50)
+	_place_window(area.position - get_window().size - Vector2i(50, 50))
 
 
 func _come_back() -> void:
@@ -1239,7 +1281,7 @@ func _ride_along(delta: float) -> void:
 	_altitude = _perch_height()
 	if _clip == "land":
 		_altitude += _landing_from * smoothstep(0.4, 0.0, _progress)
-	get_window().position = Vector2i(roundi(_x - _margin), roundi(area.end.y - _floor - _altitude))
+	_place_window(Vector2i(roundi(_x - _margin), roundi(area.end.y - _floor - _altitude)))
 
 
 ## Nothing underneath any more: hang there for a moment, then fall.
@@ -1337,7 +1379,7 @@ func _hang(delta: float) -> void:
 	var corner := pointer - _slack - _spot_in_window(GRIP)
 	_x = corner.x + _margin
 	_altitude = maxf(area.end.y - _floor - corner.y, 0.0)
-	get_window().position = Vector2i(roundi(corner.x), roundi(area.end.y - _floor - _altitude))
+	_place_window(Vector2i(roundi(corner.x), roundi(area.end.y - _floor - _altitude)))
 
 
 ## Held by the tail, the body hangs a little in front. Swinging further that way would
@@ -1454,14 +1496,14 @@ func _land_in_a_heap() -> void:
 	var area := DisplayServer.screen_get_usable_rect(_screen)
 	_x = clampf(_middle.x - _size.x / 2.0, area.position.x, area.end.x - _size.x)
 	_altitude = 0.0
-	get_window().position = Vector2i(roundi(_x - _margin), roundi(area.end.y - _floor))
+	_place_window(Vector2i(roundi(_x - _margin), roundi(area.end.y - _floor)))
 
 
 func _follow_middle() -> void:
 	var corner := _middle - _size / 2.0
 	_x = corner.x
 	_altitude = DisplayServer.screen_get_usable_rect(_screen).end.y - _floor - corner.y
-	get_window().position = Vector2i(roundi(corner.x - _margin), roundi(corner.y))
+	_place_window(Vector2i(roundi(corner.x - _margin), roundi(corner.y)))
 
 
 ## Squashed flat on impact, quivering, then filling out again.
@@ -1632,7 +1674,7 @@ func _start(state: String) -> void:
 
 ## Which picture to draw: [animation, frame number, mirrored to face right].
 func _pick() -> Array:
-	var count: int = _frames[_clip].size()
+	var count: int = _counts[_clip]
 	var right := _direction > 0
 	match _clip:
 		"turnback", "flyturnback":
@@ -1652,7 +1694,7 @@ func _show() -> void:
 	var animation: String = picked[0]
 	var mirrored: bool = picked[2]
 	var hop := sin(_hop / 0.4 * PI) * HOP_HEIGHT if _hop > 0.0 else 0.0
-	_sprite.texture = _frames[animation][picked[1]]
+	_sprite.texture = _picture(animation, picked[1])
 	_sprite.flip_h = mirrored
 	_sprite.centered = false
 	# Turned and squashed about the point that stays put: where Bramble is held or
