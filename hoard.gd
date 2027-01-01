@@ -1,9 +1,11 @@
 extends Window
-## Bramble's treasure: a pile in the corner of the screen, in a window of its own.
-## It is only a drawing, and is remembered between runs.
+## Bramble's treasure: a pile on the floor of the screen, in a window of its own.
+## It is only a drawing, and is remembered between runs. Drag it along the floor to move it.
 
 signal poked
 signal landed
+## It has been dragged somewhere else.
+signal moved
 
 const KINDS := ["coin", "coin", "coin", "ruby", "sapphire", "goblet", "crown", "ring"]
 ## How many pieces fit in each row, from the floor up.
@@ -11,6 +13,8 @@ const ROWS := [8, 7, 5, 3, 1]
 const PIECE := 24.0
 const AREA := Vector2i(190, 120)
 const TOSS_SECONDS := 0.45
+## A press that travels less than this is a poke, not a drag.
+const SLACK := 6
 
 var file := "user://hoard.cfg"
 var pieces: Array = []
@@ -20,6 +24,15 @@ var away := false:
 		away = value
 		_refresh()
 
+var pointer := DisplayServer.mouse_get_position
+## How far along the floor it lies, from 0 at the left of the screen to 1 at the right.
+var along := 1.0
+var _area := Rect2i()
+## Where the pointer and the pile were when the button went down.
+var _pressed := false
+var _dragged := false
+var _from := 0
+var _was := 0
 var _textures := {}
 var _canvas := Node2D.new()
 ## Where the newest piece was let go, and how long ago.
@@ -52,7 +65,19 @@ func _ready() -> void:
 		for kind: Variant in saved.get_value("hoard", "pieces", []):
 			if kind in _textures and not is_full():
 				pieces.append(kind)
+		along = clampf(float(saved.get_value("hoard", "along", along)), 0.0, 1.0)
 	_refresh()
+
+
+## Lies on the floor of this part of the screen, where it was last left.
+func settle(area: Rect2i) -> void:
+	_area = area
+	position = Vector2i(area.position.x + roundi(along * (area.size.x - size.x)), area.end.y - size.y)
+
+
+## 1 if it lies towards the right of the screen, -1 if towards the left.
+func side() -> int:
+	return 1 if position.x + size.x / 2 >= _area.get_center().x else -1
 
 
 func is_full() -> bool:
@@ -73,10 +98,15 @@ func add(kind: String, from: Vector2) -> void:
 	pieces.append(kind)
 	_tossed_from = from - Vector2(position)
 	_toss = 0.0
+	_save()
+	_refresh()
+
+
+func _save() -> void:
 	var saved := ConfigFile.new()
 	saved.set_value("hoard", "pieces", pieces)
+	saved.set_value("hoard", "along", along)
 	saved.save(file)
-	_refresh()
 
 
 func _process(delta: float) -> void:
@@ -143,5 +173,31 @@ func _draw_pile() -> void:
 
 
 func _on_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_pressed = true
+			_dragged = false
+			_from = pointer.call().x
+			_was = position.x
+		else:
+			_let_go()
+	elif event is InputEventMouseMotion and _pressed:
+		if not event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			_let_go()  # the release went elsewhere
+			return
+		var by: int = pointer.call().x - _from
+		_dragged = _dragged or absi(by) > SLACK
+		if _dragged:
+			position.x = clampi(_was + by, _area.position.x, _area.end.x - size.x)
+
+
+func _let_go() -> void:
+	if not _pressed:
+		return
+	_pressed = false
+	if not _dragged:
 		poked.emit()
+		return
+	along = float(position.x - _area.position.x) / maxf(_area.size.x - size.x, 1.0)
+	_save()
+	moved.emit()

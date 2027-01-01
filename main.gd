@@ -91,7 +91,6 @@ const DANCE_REST := [80.0, 40.0, 15.0]
 ## How close counts as being there.
 const NEAR := 16.0
 ## The corner that the hoard is in: 1 is right, -1 is left.
-const HOARD_SIDE := 1
 const AWAY_SECONDS := 2.0
 ## How many pictures to keep ready: more than the longest loop, so that loops load only once.
 const PICTURES_KEPT := 80
@@ -385,7 +384,7 @@ func _ready() -> void:
 	var area := DisplayServer.screen_get_usable_rect(_screen)
 	_x = area.end.x - _size.x - 40
 	_place_window(Vector2i(int(_x - _margin), roundi(area.end.y - _floor)))
-	_hoard.position = Vector2i(area.end.x - _hoard.size.x if HOARD_SIDE > 0 else area.position.x, area.end.y - _hoard.size.y)
+	_hoard.settle(area)
 	_hotkey.pressed.connect(_on_hotkey)
 	_hotkey.window_moved.connect(_on_window_moved)
 	_hotkey.window_covered.connect(_on_window_covered)
@@ -424,6 +423,7 @@ func _ready() -> void:
 	_menu.changed.connect(_on_menu_changed)
 	_menu.quit_chosen.connect(get_tree().quit)
 	_hoard.poked.connect(_on_hoard_poked)
+	_hoard.moved.connect(_on_hoard_moved)
 	_hoard.landed.connect(_voice.play.bind("clink"))
 	_hoard.visibility_changed.connect(_stay_in_front)
 	add_child(_hoard)
@@ -1384,7 +1384,7 @@ func _vanish() -> void:
 func _come_back() -> void:
 	var area := DisplayServer.screen_get_usable_rect(_screen)
 	var edges := _free_edges()
-	var side: int = edges.pick_random() if edges else HOARD_SIDE
+	var side: int = edges.pick_random() if edges else _hoard.side()
 	_x = area.position.x - _size.x - 20.0 if side < 0 else area.end.x + 20.0
 	if not edges:
 		_x = clampf(_x, area.position.x, area.end.x - _size.x)
@@ -1938,7 +1938,7 @@ func _is_clear(part: Rect2i) -> bool:
 func _come_back_with_loot() -> void:
 	_loot = _hoard.KINDS.pick_random()
 	_direction = -_exit
-	_go(_beside_hoard(0.0), HOARD_SIDE, "drop")
+	_go(_beside_hoard(0.0), _hoard.side(), "drop")
 	_cruise_altitude = minf(_cruise_altitude, 160.0)
 
 
@@ -1949,9 +1949,21 @@ func _hoard_middle() -> float:
 ## Where to stand, facing the hoard, with the mouth this far short of its middle.
 func _beside_hoard(gap: float) -> float:
 	var mouth: float = _mouths["idle"][0][0].x
-	if HOARD_SIDE > 0:
+	if _hoard.side() > 0:
 		return _hoard_middle() - (_size.x - mouth) - gap
 	return _hoard_middle() - mouth + gap
+
+
+## If he is on his way to it, he heads for where it is now.
+func _on_hoard_moved() -> void:
+	if _state != "go" or _then not in ["drop", "blast", "circle"]:
+		return
+	var x := _hoard_middle() - _size.x / 2.0
+	if _then != "circle":
+		x = _beside_hoard(70.0 * _ratio if _then == "blast" else 0.0)
+		_target_facing = _hoard.side()
+	var area := DisplayServer.screen_get_usable_rect(_screen)
+	_target_x = clampf(x, area.position.x, area.end.x - _size.x)
 
 
 func _on_hoard_poked() -> void:
@@ -2045,13 +2057,13 @@ func _start(state: String) -> void:
 		_go_and_watch()
 		return
 	if state == "deliver":
-		_go(_beside_hoard(0.0), HOARD_SIDE, "drop")
+		_go(_beside_hoard(0.0), _hoard.side(), "drop")
 		return
 	if state == "nest":
 		_go(_hoard_middle() - _size.x / 2.0, 0, "circle")
 		return
 	if state == "guard":
-		_go(_beside_hoard(70.0 * _ratio), HOARD_SIDE, "blast")
+		_go(_beside_hoard(70.0 * _ratio), _hoard.side(), "blast")
 		return
 	if _state == "steal" or state == "steal":
 		_has_pointer = false
@@ -2080,7 +2092,7 @@ func _start(state: String) -> void:
 		_state_left *= DANCE_BURST[_menu.chaos]
 	if state == "fetch":
 		var edges := _free_edges()
-		_exit = edges.pick_random() if edges else HOARD_SIDE
+		_exit = edges.pick_random() if edges else _hoard.side()
 		_away_left = AWAY_SECONDS
 	if state == "visit":
 		var sides: Array = [-1, 1].filter(func(side: int) -> bool: return _neighbour(side) >= 0)

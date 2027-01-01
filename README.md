@@ -57,6 +57,7 @@ small arrow beside the clock. Before deleting the program, switch off "Start wit
 | **Watch my projects...** | remarks on commits, merges and reverts in the Git projects in a folder you choose |
 | **Last program: A game / Not one** | tells him what he got wrong about the program you were just using |
 | Run `tell.cmd pass`, `fail` or `done` | lets a script or build tool tell him; `bramble-terminal.ps1` does it for failed and long PowerShell commands |
+| **Drag** his treasure | slides the pile along the bottom of the screen, and it stays where you leave it |
 | **Drag** him | dangles by the tail, then flies down when you let go |
 | **Throw** him | hits the edge of the screen |
 | **Click his treasure** | comes to defend it |
