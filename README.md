@@ -9,7 +9,8 @@ Early prototype: a see-through, always-on-top dragon that walks, waits, naps, fl
 
 ## Run it
 
-Open `Bramble.exe`, which needs nothing else installed. Keep `hotkey.exe` beside it, or
+Download `Bramble-windows.zip` from [Releases](https://github.com/SilenceOfTheLambdas/Bramble/releases),
+unzip it and open `Bramble.exe`, which needs nothing else installed. Keep `hotkey.exe` beside it, or
 Ctrl+Alt+B will not work. To make them from this project, see [Packaging](#packaging).
 
 To run it from the project instead, you need [Godot 4.8](https://godotengine.org/). From this folder:
@@ -67,6 +68,16 @@ Windows for that one combination only, and ends when Bramble does. To rebuild it
 `tools\package.ps1` builds the Windows program into `build\windows`, and a zip of it to share.
 It needs Godot's export templates (in Godot: Editor > Manage Export Templates). `tools\icon.ps1`
 makes the icon. The program is not signed, so Windows may warn about it on other PCs.
+
+### Releases
+
+GitHub does the same by itself (`.github/workflows/release.yml`): each push to `main` replaces
+the "Latest build" release, and a version tag makes a permanent one:
+
+```powershell
+git tag v1.0.0
+git push origin v1.0.0
+```
 
 ## Plan
 

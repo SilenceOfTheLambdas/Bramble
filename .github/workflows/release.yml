@@ -1,0 +1,104 @@
+# Builds Bramble for Windows and publishes it under Releases.
+#
+# - A push to main replaces the "Latest build" pre-release.
+# - A version tag, such as v1.0.0, makes a permanent release.
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: write # to publish releases
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GODOT: 4.8-stable
+  GODOT_SHA512: 77434f7784af1cdec189904028a8ba1fe491c101d95eed480f9fe09d960eb33c06bd1115b03f5ad70a644315973b869296eb1cc9b8be45940b0acce4a0dd9b7a
+  TEMPLATES_SHA512: 1a9f118018565249d83751c9278940b08c1c00bf5c02951a55741a122cefed497fe7178832ec3818b3887f7adab03b0e4f07b0526080325292d2a08679f7e307
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Remember Godot between runs
+        id: godot
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: godot
+          key: godot-windows-${{ env.GODOT }}-${{ env.GODOT_SHA512 }}
+
+      - name: Download Godot and its export templates
+        if: steps.godot.outputs.cache-hit != 'true'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $from = "https://github.com/godotengine/godot/releases/download/$env:GODOT"
+          function Get-Checked($name, $sha512) {
+            curl.exe -sSfL --retry 3 -o "$env:RUNNER_TEMP\$name" "$from/$name"
+            if ($LASTEXITCODE) { throw "Could not download $name" }
+            if ((Get-FileHash "$env:RUNNER_TEMP\$name" -Algorithm SHA512).Hash -ne $sha512) { throw "$name has the wrong checksum" }
+          }
+          Get-Checked "Godot_v${env:GODOT}_win64.exe.zip" $env:GODOT_SHA512
+          Get-Checked "Godot_v${env:GODOT}_export_templates.tpz" $env:TEMPLATES_SHA512
+          Expand-Archive "$env:RUNNER_TEMP\Godot_v${env:GODOT}_win64.exe.zip" godot
+          7z e "$env:RUNNER_TEMP\Godot_v${env:GODOT}_export_templates.tpz" -ogodot\templates templates/version.txt templates/windows_release_x86_64.exe templates/windows_debug_x86_64.exe
+          if ($LASTEXITCODE) { throw 'Could not unpack the templates' }
+
+      - name: Build Bramble
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            if ($env:GITHUB_REF_NAME -notmatch '^v(\d+\.\d+\.\d+)$') { throw 'Version tags look like v1.2.3' }
+            (Get-Content export_presets.cfg -Raw) -replace '(?m)^(application/(file|product)_version)=.*$', "`$1=`"$($Matches[1]).0`"" | Set-Content export_presets.cfg -NoNewline
+          }
+          $templates = "$env:APPDATA\Godot\export_templates\$($env:GODOT.Replace('-', '.'))"
+          New-Item -ItemType Directory -Force $templates | Out-Null
+          Copy-Item godot\templates\* $templates
+          pwsh -NoProfile -File helpers\build.ps1
+          if ($LASTEXITCODE) { throw 'The hotkey helper did not build' }
+          pwsh -NoProfile -File tools\package.ps1 -Godot "$PWD\godot\Godot_v${env:GODOT}_win64_console.exe"
+          if ($LASTEXITCODE) { throw 'Packaging failed' }
+
+      - name: Check that it starts
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Expand-Archive build\Bramble-windows.zip "$env:RUNNER_TEMP\check"
+          if (-not (Test-Path "$env:RUNNER_TEMP\check\hotkey.exe")) { throw 'The hotkey helper is missing' }
+          $log = "$env:RUNNER_TEMP\bramble"
+          $bramble = Start-Process "$env:RUNNER_TEMP\check\Bramble.exe" -ArgumentList '--headless' -PassThru -RedirectStandardOutput "$log.out" -RedirectStandardError "$log.err"
+          $ended = $bramble.WaitForExit(15000)
+          if (-not $ended) { $bramble.Kill(); $bramble.WaitForExit() }
+          Get-Content "$log.out", "$log.err"
+          if ($ended) { throw "Bramble stopped by itself, with code $($bramble.ExitCode)" }
+          if (Select-String "$log.out", "$log.err" -Pattern 'ERROR' -CaseSensitive) { throw 'Bramble reported errors' }
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = 'build\Bramble-windows.zip'
+          $how = 'Download **Bramble-windows.zip**, unzip it and open `Bramble.exe`. Keep `hotkey.exe` beside it. The program is not signed, so Windows may warn about it.'
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            gh release create $env:GITHUB_REF_NAME $zip --verify-tag --title "Bramble $env:GITHUB_REF_NAME" --notes $how --generate-notes
+          } elseif ($env:GITHUB_REF_NAME -eq 'main') {
+            gh release view latest-build *> $null
+            if ($LASTEXITCODE -eq 0) { gh release delete latest-build --cleanup-tag --yes }
+            gh release create latest-build $zip --target $env:GITHUB_SHA --prerelease --title 'Latest build' --notes "$how`n`nBuilt automatically from $env:GITHUB_SHA."
+          } else {
+            'Not on main or a version tag: nothing to publish.'
+            exit 0
+          }
+          exit $LASTEXITCODE
