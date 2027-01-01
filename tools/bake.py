@@ -991,6 +991,10 @@ def rocking(phase, amount=1.0):
 animation("walk", 24, lambda i: walk(i / 24), lambda i: rocking(i / 24))
 animation("idle", 48, lambda i: idle(i / 48), lambda i: standing(1.5 * math.sin(i / 48 * math.tau)),
           shut=lambda i: i in (30, 31))
+# Talking: the same as standing, with the mouth part open and wide open.
+for level, degrees in ((1, 7), (2, 15)):
+    animation(f"talk{level}", 48, lambda i: idle(i / 48), lambda i: standing(1.5 * math.sin(i / 48 * math.tau)),
+              shut=lambda i: i in (30, 31), jaw_at=lambda i, degrees=degrees: degrees)
 animation("circle", 36, lambda i: walk((i % 18) / 18), lambda i: rocking((i % 18) / 18), yaw_at=lambda i: i * 10)
 animation("fly", 24, lambda i: fly(i / 24), lambda i: beating(i / 24), yaw_at=lambda i: FLY_YAW)
 

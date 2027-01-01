@@ -72,7 +72,25 @@ static class Hotkey
     static extern int SHQueryUserNotificationState(out int state);
 
     static readonly object Voice = new object();
-    static volatile bool watching, asked, videosWanted, musicWanted;
+    static volatile bool watching, asked, videosWanted, musicWanted, noticing;
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct LastInput
+    {
+        public uint Size, Time;
+    }
+
+    [DllImport("user32.dll")]
+    static extern bool GetLastInputInfo(ref LastInput last);
+
+    [DllImport("kernel32.dll")]
+    static extern IntPtr OpenProcess(uint access, bool inherit, uint id);
+
+    [DllImport("kernel32.dll")]
+    static extern bool CloseHandle(IntPtr handle);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder path, ref int size);
     static string program;
     static Mutex single;
 
@@ -178,6 +196,7 @@ static class Hotkey
                     break;
                 case "videos": videosWanted = parts[1] == "on"; break;
                 case "music": musicWanted = parts[1] == "on"; break;
+                case "notice": noticing = parts[1] == "on"; break;
                 case "unfollow":
                     lock (Followed) follow = IntPtr.Zero;
                     break;
@@ -286,6 +305,61 @@ static class Hotkey
                     Say(full ? "full" : "clear");
                 said = full;
             }, null, 0, 500);
+    }
+
+    // Where games are usually installed. The path is looked at here and goes no further.
+    static bool IsGame(uint process)
+    {
+        const uint QueryLimited = 0x1000;
+        IntPtr handle = OpenProcess(QueryLimited, false, process);
+        if (handle == IntPtr.Zero)
+            return false;
+        var path = new StringBuilder(1024);
+        int size = path.Capacity;
+        bool known = QueryFullProcessImageName(handle, 0, path, ref size);
+        CloseHandle(handle);
+        if (!known)
+            return false;
+        string where = path.ToString().ToLowerInvariant();
+        if (where.Contains("\\epic games\\launcher\\") || where.Contains("\\riot client\\"))
+            return false;
+        foreach (string folder in new[] { "\\steamapps\\common\\", "\\epic games\\", "\\riot games\\", "\\xboxgames\\", "\\gog galaxy\\games\\" })
+            if (where.Contains(folder))
+                return true;
+        return false;
+    }
+
+    // Once a second while asked: "activity <seconds idle> <a number for the program in use>
+    // <1 if a game> <1 if it fills its screen> <x> <y of its middle>". No names or titles.
+    static void Notice()
+    {
+        string seen = "0 0 0 0 0";
+        while (true)
+        {
+            Thread.Sleep(noticing ? 1000 : 200);
+            if (!noticing)
+                continue;
+            var last = new LastInput();
+            last.Size = (uint)Marshal.SizeOf(last);
+            uint idle = GetLastInputInfo(ref last) ? ((uint)Environment.TickCount - last.Time) / 1000 : 0;
+            IntPtr window = GetForegroundWindow();
+            uint process = 0;
+            if (window != IntPtr.Zero)
+                GetWindowThreadProcessId(window, out process);
+            Box box;
+            if (process != 0 && process != brambleId && Frame(window, out box))
+            {
+                var kind = new StringBuilder(64);
+                GetClassName(window, kind, kind.Capacity);
+                bool desktop = kind.ToString() == "Progman" || kind.ToString() == "WorkerW";
+                int state;  // 3: a full-screen game
+                bool exclusive = SHQueryUserNotificationState(out state) == 0 && state == 3;
+                bool game = !desktop && (exclusive || IsGame(process));
+                bool fills = !desktop && (exclusive || FillsScreen(window, box));
+                seen = process + " " + (game ? 1 : 0) + " " + (fills ? 1 : 0) + " " + (box.Left + box.Right) / 2 + " " + (box.Top + box.Bottom) / 2;
+            }
+            Say("activity " + idle + " " + seen);
+        }
     }
 
     static void Watch()
@@ -790,6 +864,7 @@ static class Hotkey
         Begin(() => { bramble.WaitForExit(); Environment.Exit(0); });
         Begin(Listen);
         Begin(Watch);
+        Begin(Notice);
         Begin(Follow);
         Begin(WatchVideos);
         Begin(WatchMusic);

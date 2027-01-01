@@ -21,6 +21,8 @@ var sound := true
 var videos := true
 ## Whether Bramble may listen to music apps and dance.
 var dance := true
+## Whether Bramble may remark on what you are doing.
+var chatter := false
 
 var _chaos_name := Label.new()
 var _size_name := Label.new()
@@ -29,6 +31,7 @@ var _size_slider := HSlider.new()
 var _sound_switch := CheckButton.new()
 var _videos_switch := CheckButton.new()
 var _dance_switch := CheckButton.new()
+var _chatter_switch := CheckButton.new()
 var _startup_switch := CheckButton.new()
 var _away := Button.new()
 var _quit := Button.new()
@@ -59,6 +62,10 @@ func _ready() -> void:
 	_dance_switch.button_pressed = dance
 	_dance_switch.visible = OS.get_name() == "Windows"
 	rows.add_child(_dance_switch)
+	_chatter_switch.text = "Comment on what I do"
+	_chatter_switch.button_pressed = chatter
+	_chatter_switch.visible = OS.get_name() == "Windows"
+	rows.add_child(_chatter_switch)
 	_startup_switch.text = "Start with Windows"
 	_startup_switch.visible = false
 	rows.add_child(_startup_switch)
@@ -85,6 +92,9 @@ func _ready() -> void:
 		_apply())
 	_dance_switch.toggled.connect(func(on: bool) -> void:
 		dance = on
+		_apply())
+	_chatter_switch.toggled.connect(func(on: bool) -> void:
+		chatter = on
 		_apply())
 	_startup_switch.toggled.connect(startup_chosen.emit)
 	_away.pressed.connect(away_chosen.emit)
@@ -146,6 +156,7 @@ func _apply() -> void:
 	saved.set_value("bramble", "sound", sound)
 	saved.set_value("bramble", "videos", videos)
 	saved.set_value("bramble", "dance", dance)
+	saved.set_value("bramble", "chatter", chatter)
 	saved.save(file)
 	changed.emit()
 
@@ -159,6 +170,7 @@ func _read() -> void:
 	sound = bool(saved.get_value("bramble", "sound", sound))
 	videos = bool(saved.get_value("bramble", "videos", videos))
 	dance = bool(saved.get_value("bramble", "dance", dance))
+	chatter = bool(saved.get_value("bramble", "chatter", chatter))
 
 
 func _show_names() -> void:

@@ -185,6 +185,7 @@ const DURATIONS := {
 	"dance": Vector2(20, 40),
 	"pet": Vector2(600, 600),  # lasts as long as the stroking
 	"pounce": Vector2(0, 0),
+	"talk": Vector2(0, 0),
 }
 
 ## What Bramble likes to do after walking or idling, for each level of chaos.
@@ -323,6 +324,10 @@ var _pounce_goal := 0.0
 var _pounce_height := 0.0
 var _prey := Vector2i.ZERO
 var _last_pounce_time := 0.0
+## What he says about what you are doing, and the bubble it appears in.
+var _chatter := preload("res://chatter.gd").new()
+var _bubble := preload("res://bubble.gd").new()
+var _words := ""
 var _time := 0.0
 var _hop := 0.0
 var _x := 0.0
@@ -390,6 +395,16 @@ func _ready() -> void:
 	_hotkey.music_heard.connect(_on_music_heard)
 	_hotkey.music_gone.connect(_on_music_gone)
 	_hotkey.tell("music on" if _menu.dance else "music off")
+	add_child(_chatter)
+	add_child(_bubble)
+	# It is a new window to Windows each time it appears.
+	_bubble.appeared.connect(func() -> void:
+		if DisplayServer.get_name() == "Windows":
+			_hotkey.tell("through %d" % DisplayServer.window_get_native_handle(DisplayServer.WINDOW_HANDLE, _bubble.get_window_id())))
+	_hotkey.activity.connect(func(idle: int, program: int, game: bool, fills: bool, middle: Vector2i) -> void:
+		if _menu.chatter:
+			_chatter.heard(idle, program, game, fills, middle))
+	_hotkey.tell("notice on" if _menu.chatter else "notice off")
 	_hotkey.perches_known.connect(func() -> void:
 		if _seeks_perch and _state == "idle" and _find_perches():
 			_seeks_perch = false
@@ -481,6 +496,10 @@ func _resize() -> void:
 			for i in range(0, spot.size(), 2):
 				spots.append(Vector2(spot[i], spot[i + 1]) * art)
 			_mouths[animation].append(spots)
+		# Curling up has one head position for all its pictures. Give every picture one:
+		# reading past the end crashes the packaged program.
+		while _mouths[animation] and _mouths[animation].size() < _counts[animation]:
+			_mouths[animation].append(_mouths[animation][-1])
 	_floor = _lowest("idle") - 5.0 * art
 	_voice.pitch = 1.0 / sqrt(_menu.size_factor)
 	_flames.scale = Vector2.ONE * _ratio
@@ -501,6 +520,11 @@ func _on_menu_changed() -> void:
 	_hotkey.tell("music on" if _menu.dance else "music off")
 	if not _menu.dance:
 		_on_music_gone()
+	_hotkey.tell("notice on" if _menu.chatter else "notice off")
+	if not _menu.chatter:
+		_chatter.reset()
+		if _state == "talk":
+			_start("idle")
 
 
 func _lowest(animation: String) -> float:
@@ -525,6 +549,7 @@ func _process(delta: float) -> void:
 	_notice_drag()
 	_mind_petting(delta)
 	_mind_pounce(delta)
+	_mind_talk()
 	_mind_video()
 	var clip := _clip
 	var before := _progress
@@ -633,6 +658,36 @@ func _mind_petting(delta: float) -> void:
 		_stroked = false
 		_strokes.clear()
 		_start("idle")
+
+
+## Stops to say what is waiting to be said, then follows him with the bubble.
+func _mind_talk() -> void:
+	if _state == "talk":
+		if _words and _clip == "idle":
+			_bubble.say(_words)
+			_words = ""
+			_voice.play("chirp")
+		if _words:
+			return  # still coming to a halt
+		if not _bubble.is_speaking():
+			_start("idle")
+			return
+		# Just above the snout, and not moving with his breathing.
+		var mouth: Vector2 = _mouths["idle"][0][0]
+		var at := Vector2(get_window().position) + Vector2((_size.x - mouth.x if _direction > 0 else mouth.x) + _margin, mouth.y - 52.0 * _ratio)
+		_bubble.follow(at, DisplayServer.screen_get_usable_rect(_screen), _direction)
+		return
+	if not _menu.chatter or not _chatter.is_due(_menu.chaos):
+		return
+	if _state not in ["walk", "idle", "dance"] or _altitude > 0.0 or _on_perch or _loot or _pressed or _menu.visible:
+		return
+	# Not over something that takes the whole of his screen.
+	if _chatter.fills and DisplayServer.get_screen_from_rect(Rect2(_chatter.middle, Vector2.ONE)) == _screen:
+		return
+	if _state == "dance":
+		return  # after this dance
+	_words = _chatter.take()
+	_start("talk")
 
 
 ## Notices a pointer lying still within reach, and now and then goes for it.
@@ -939,6 +994,8 @@ func _leave_standing() -> void:
 			_begin("takeoff")
 		return
 	match _state:
+		"talk":
+			_begin("idle")
 		"pounce":
 			if _is_behind(_pointer()):
 				_begin("setoff")
@@ -1470,6 +1527,8 @@ func _go_and_watch() -> void:
 # ---- Dancing.
 
 func _on_music_heard(bpm: int, next: float) -> void:
+	if _music.is_empty() and _menu.chatter:
+		_chatter.notice("music")
 	var is_new := _music.is_empty()
 	_music = {"bpm": bpm, "beat": _time + next}
 	if is_new and _dance_rest <= 0.0 and _state in ["walk", "idle", "view"]:
@@ -1968,6 +2027,9 @@ func _start(state: String) -> void:
 		_video_rest = VIDEO_REST
 	if _state == "dance" and state != "dance":
 		_dance_rest = DANCE_REST[_menu.chaos]
+	if _state == "talk" and state != "talk":
+		_words = ""
+		_bubble.hush()
 	if state == "watch":
 		_go_and_watch()
 		return
@@ -2034,6 +2096,8 @@ func _pick() -> Array:
 			# The pictures turn a full circle, starting and ending facing left.
 			var start := 0.5 if right else 0.0
 			return [_clip, int(fposmod(start + minf(_progress, 0.999), 1.0) * count), false]
+	if _clip == "idle" and _state == "talk" and _bubble.mouth:
+		return ["talk%d" % _bubble.mouth, clampi(int(_progress * count), 0, count - 1), right]
 	return [_clip, clampi(int(_progress * count), 0, count - 1), right]
 
 
@@ -2099,7 +2163,7 @@ func _show() -> void:
 	_hearts.visible = _stroked
 	if _stroked:
 		var head := Vector2(_size.x * 0.3, _size.y * 0.5)  # curled up or lying on a window
-		if animation not in ["coiled", "dangle", "settledown"]:
+		if animation not in ["coiled", "dangle", "settle", "settledown"]:
 			# The top of the head, or for older pictures, a little above the mouth.
 			var spots: PackedVector2Array = _mouths[animation][picked[1]]
 			head = spots[2] if spots.size() > 2 else spots[0] - Vector2(0, 25.0 * _ratio)
@@ -2201,7 +2265,7 @@ func _click() -> void:
 	if _state == "pounce":
 		if _clip not in ["spring", "fumble"]:
 			_start("idle")
-	elif _state in ["potter", "circle", "sleep", "perch", "view", "dance", "pet"]:
+	elif _state in ["potter", "circle", "sleep", "perch", "view", "dance", "pet", "talk"]:
 		_start("idle")
 	elif _clip in ["idle", "walk"]:
 		_hop = 0.4

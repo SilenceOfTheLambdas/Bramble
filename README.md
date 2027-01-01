@@ -53,6 +53,7 @@ small arrow beside the clock. Before deleting the program, switch off "Start wit
 | **Click** him | hops, or wakes up |
 | **Stroke** him: move the pointer back and forth over him | leans into your hand; keep going and he rolls over |
 | **Leave the pointer** lying near him | now and then he stalks it and pounces; move it while he wiggles and he misses |
+| Turn on **Comment on what I do** | a speech bubble now and then: games, long sessions, late nights, coming back, music |
 | **Drag** him | dangles by the tail, then flies down when you let go |
 | **Throw** him | hits the edge of the screen |
 | **Click his treasure** | comes to defend it |

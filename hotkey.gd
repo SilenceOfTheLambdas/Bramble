@@ -24,6 +24,9 @@ signal video_gone
 ## beat this many seconds away. Or the music stopped.
 signal music_heard(bpm: int, next: float)
 signal music_gone
+## While asked: how long since anything was typed or clicked, a number for the program in
+## use, whether it is a game or fills its screen, and where its middle is.
+signal activity(idle: int, program: int, game: bool, fills: bool, middle: Vector2i)
 
 ## Stretches of the top edges of windows that can be seen, as of the last look_for_perches().
 var perches: Array[Dictionary] = []
@@ -129,6 +132,8 @@ func _process(_delta: float) -> void:
 
 func _hear_of_window(parts: PackedStringArray) -> void:
 	match parts[0]:
+		"activity":
+			activity.emit(parts[1].to_int(), parts[2].to_int(), parts[3] == "1", parts[4] == "1", Vector2i(parts[5].to_int(), parts[6].to_int()))
 		"music":
 			music_heard.emit(parts[1].to_int(), parts[2].to_int() / 1000.0)
 		"perch":
