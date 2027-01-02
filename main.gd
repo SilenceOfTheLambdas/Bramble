@@ -103,6 +103,11 @@ const STILL := ["idle", "coiled", "dangle", "view"]
 
 ## How far the flames carry, where the mark they leave goes.
 const FLAME_REACH := 78.0
+## After the hoard is touched: how long he chases the pointer before giving up, and how long
+## one blast of fire in the air lasts, and when in it the pointer catches.
+const HUNT_SECONDS := 8.0
+const BLOW_SECONDS := 1.3
+const IGNITE_AT := 0.6
 
 ## Pouncing on a pointer left lying near Bramble. For each level of chaos: the chance each
 ## time it comes to rest, and the seconds between pounces. The pointer itself never moves.
@@ -175,6 +180,7 @@ const DURATIONS := {
 	"fire": Vector2(0, 0),
 	"fetch": Vector2(0, 0),
 	"guard": Vector2(0, 0),
+	"hunt": Vector2(0, 0),
 	"nest": Vector2(0, 0),
 	"steal": Vector2(0, 0),
 	"visit": Vector2(0, 0),
@@ -312,6 +318,11 @@ var _treat_rest := 0.0
 var _sulk := 0.0
 var _purr_rest := 0.0
 var _huffing := false
+var _hunt_left := 0.0
+## How far through a blast in the air, or below zero when not blowing.
+var _blow := -1.0
+## The fire on your pointer, while there is one.
+var _burn: Window = null
 var _dust := preload("res://dust.gd").new()
 ## Where the pointer last came to rest, for how long, and whether that chance has been taken.
 var _rest_spot := Vector2i.ZERO
@@ -573,6 +584,8 @@ func _process(delta: float) -> void:
 	_move(delta)
 	if _clip == "fire":
 		_breathe_fire(delta)
+	elif _blow >= 0.0:
+		_breathe_in_flight(delta)
 	elif _huffing:  # a puff of smoke, for too much fuss
 		_flames.advance(delta, _mouth()[0] / _ratio, _mouth()[1], 0.0)
 		_huffing = not _flames.is_out()
@@ -604,7 +617,10 @@ func _mind_scorches() -> void:
 		for mark in _scorches:
 			mark.queue_free()
 		_scorches.clear()
-	_hotkey.watch_screen(_clip == "fire" or not _scorches.is_empty())
+	if _burn and (_state in ["away", "leave"] or _hotkey.full):
+		_burn.queue_free()
+		_burn = null
+	_hotkey.watch_screen(_clip == "fire" or not _scorches.is_empty() or _state == "hunt" or _burn != null)
 
 
 ## Whether the pointer is being run back and forth over Bramble.
@@ -813,7 +829,7 @@ func _place_window(at: Vector2i) -> void:
 ## Draws often only while it shows.
 func _set_frame_rate() -> void:
 	var rate := STILL_FPS
-	if _pressed or _state in ["held", "thrown"]:
+	if _pressed or _burn or _state in ["held", "thrown"]:
 		rate = 0  # as often as the screen does
 	elif _menu.visible or (_state != "away" and (_clip not in STILL or _hop > 0.0 or _time - _moved_at < 0.5)):
 		var screen := DisplayServer.screen_get_refresh_rate(_screen)
@@ -862,9 +878,71 @@ func _breathe_fire(delta: float) -> void:
 			_flames.smoke(from, heading)
 
 
+## Fire from the air, aimed at the pointer.
+func _breathe_in_flight(delta: float) -> void:
+	var mouth := _mouth()
+	var aim := Vector2(_pointer() - get_window().position) - mouth[0]
+	var heading := mouth[1].rotated(clampf(mouth[1].angle_to(aim), -0.9, 0.9))
+	var strength := 1.0 if _blow > 0.1 and _blow < 1.0 else 0.0
+	_flames.advance(delta, mouth[0] / _ratio, heading, strength)
+
+
+func _set_alight() -> void:
+	_burn = preload("res://burn.gd").new()
+	_burn.pointer = _pointer
+	_burn.start(_menu.size_factor)
+	var burn := _burn
+	burn.tree_exiting.connect(func() -> void:
+		if _burn == burn:
+			_burn = null)
+	add_child(burn)
+	if DisplayServer.get_name() == "Windows":
+		_hotkey.tell("through %d" % DisplayServer.window_get_native_handle(DisplayServer.WINDOW_HANDLE, burn.get_window_id()))
+	_voice.play("chirp")
+
+
+## Flies after the pointer and, once just short of it, breathes fire. Returns the speed.
+func _hunt(delta: float) -> float:
+	var area := DisplayServer.screen_get_usable_rect(_screen)
+	var pointer := _pointer()
+	var mouth := _mouth_on_screen()
+	var reach := FLAME_REACH * _ratio
+	_cruise_altitude = clampf(_height_to_reach(pointer.y), 5.0, area.size.y - _size.y)
+	if _clip != "fly" and _clip != "flyturn" and _clip != "flyturnback":
+		return 60.0
+	var ahead := (pointer.x - mouth.x) * _direction
+	var below := pointer.y - mouth.y
+	if _blow >= 0.0:
+		_blow += delta
+		if not _burn and _blow >= IGNITE_AT and mouth.distance_to(pointer) < reach * 1.6:
+			_set_alight()
+		if _blow >= BLOW_SECONDS:
+			_blow = -1.0
+			if _burn:  # got you
+				_start("fly")
+				return _fly_speed()
+	else:
+		_hunt_left -= delta
+		if _hunt_left <= 0.0 or _menu.visible or _hotkey.full:
+			_voice.play("growl")  # it got away
+			_start("fly")
+			return _fly_speed()
+		if _clip == "fly" and ahead > 0.0 and ahead < reach and below > -reach * 0.6 and below < reach * 1.2:
+			_blow = 0.0
+			_huffing = true  # the last of the flames burn out by themselves
+			_voice.play("roar")
+	# Turning puts the mouth at the other end, so only turn for a pointer beyond that.
+	_wants_turn = _blow < 0.0 and ahead < -absf(_size.x - 2.0 * _mouths["fly"][0][0].x) - 20.0
+	# Stop short of it, so that the flames have room.
+	var short := ahead - reach * 0.6
+	if short > 0.0 and absf(below) > 60.0:
+		short = maxf(short - 80.0, 0.0)  # get level with it first
+	return clampf(short * 3.0, -90.0, _fly_speed())
+
+
 ## Somebody touched the treasure, or the pointer is there for the taking.
 func _rushing() -> bool:
-	return (_state == "steal" and not _has_pointer) or (_state == "visit" and _after == "guard") or _state == "leave" or (_state == "go" and _then == "blast") or (_state == "blast" and _clip != "fire")
+	return _state == "hunt" or (_state == "steal" and not _has_pointer) or (_state == "visit" and _after in ["guard", "hunt"]) or _state == "leave" or (_state == "go" and _then == "blast") or (_state == "blast" and _clip != "fire")
 
 
 func _fly_speed() -> float:
@@ -1025,7 +1103,7 @@ func _leave_standing() -> void:
 			_begin("cue")
 		"fire", "blast":
 			_begin("fire")
-		"fetch", "leave", "steal", "visit", "perch":
+		"fetch", "leave", "steal", "visit", "perch", "hunt":
 			_begin("takeoff")
 		"drop":
 			_hoard.add(_loot, Vector2(get_window().position) + _loot_sprite.position)
@@ -1211,6 +1289,8 @@ func _move(delta: float) -> void:
 		speed = _fly_speed()
 		if _state == "steal":
 			speed = _swoop(delta)
+		elif _state == "hunt":
+			speed = _hunt(delta)
 		elif _state == "perch":
 			speed = _approach_perch()
 		var target := _cruise_altitude if _stays_up() else LANDING_HEIGHT * 0.9
@@ -1238,7 +1318,7 @@ func _move(delta: float) -> void:
 	elif _state == "go":
 		if _clip == "fly":
 			_wants_turn = inside and (_target_x - _x) * _direction < -40.0
-	elif _state in ["steal", "perch"]:
+	elif _state in ["steal", "perch", "hunt"]:
 		pass  # _swoop and _approach_perch decide
 	elif _clip == "walk" and ahead < _walk_speed * (WALK_CYCLE + 0.4):
 		_wants_turn = true
@@ -1329,7 +1409,7 @@ func _stays_up() -> bool:
 		var inside := _x >= area.position.x and _x <= area.end.x - _size.x
 		var run := _altitude * FLY_SPEED / CLIMB_SPEED + (150.0 if _rushing() else 90.0)
 		_coming_down = inside and (absf(ahead) < 200.0 or (ahead > 0.0 and ahead < run))
-	return _state in ["fly", "fetch", "leave", "steal", "visit", "perch"] or (_state == "go" and not _coming_down)
+	return _state in ["fly", "fetch", "leave", "steal", "visit", "perch", "hunt"] or (_state == "go" and not _coming_down)
 
 
 func _is_out_of_sight() -> bool:
@@ -1968,10 +2048,11 @@ func _on_hoard_moved() -> void:
 
 func _on_hoard_poked() -> void:
 	# Not while away or carrying something, nor when already on the way.
-	if _loot or _state in ["fetch", "blast", "leave", "away", "held", "thrown"] or (_state == "visit" and _after == "guard") or (_state == "go" and _then == "blast"):
+	if _loot or _burn or _state in ["fetch", "blast", "leave", "away", "held", "thrown", "hunt"] or (_state == "visit" and _after in ["guard", "hunt"]) or (_state == "go" and _then == "blast"):
 		return
 	_voice.play("growl")
-	_start("guard")
+	# After your pointer, unless the menu or something full screen is in the way.
+	_start("guard" if _menu.visible or _hotkey.full else "hunt")
 	if _state == "go":
 		_cruise_altitude = 70.0  # no time to climb
 
@@ -2041,7 +2122,7 @@ func _has_room_for_fire() -> bool:
 func _start(state: String) -> void:
 	if state == "watch" and (not _video or _video.full):
 		state = "idle"
-	if (state in ["nest", "guard", "deliver", "fetch"] and _screen != _home) or (state == "watch" and _video_screen() != _screen):
+	if (state in ["nest", "guard", "hunt", "deliver", "fetch"] and _screen != _home) or (state == "watch" and _video_screen() != _screen):
 		_after = state
 		state = "visit" if _way_there() else "idle"
 	elif state != "visit":
@@ -2053,6 +2134,9 @@ func _start(state: String) -> void:
 	if _state == "talk" and state != "talk":
 		_words = ""
 		_bubble.hush()
+	_blow = -1.0
+	if state == "hunt":
+		_hunt_left = HUNT_SECONDS
 	if state == "watch":
 		_go_and_watch()
 		return
@@ -2119,6 +2203,8 @@ func _pick() -> Array:
 			# The pictures turn a full circle, starting and ending facing left.
 			var start := 0.5 if right else 0.0
 			return [_clip, int(fposmod(start + minf(_progress, 0.999), 1.0) * count), false]
+	if _clip == "fly" and _blow >= 0.0:
+		return ["flyfire", clampi(int(_progress * count), 0, count - 1), right]
 	if _clip == "idle" and _state == "talk" and _bubble.mouth:
 		return ["talk%d" % _bubble.mouth, clampi(int(_progress * count), 0, count - 1), right]
 	return [_clip, clampi(int(_progress * count), 0, count - 1), right]
@@ -2215,7 +2301,7 @@ func _perch_shift(mirrored: bool) -> Vector2:
 ## The click area. Windows also clips drawing to it, so it covers the whole
 ## animation, the hop, and the sleeping z's.
 func _set_shape(animation: String, mirrored: bool) -> void:
-	var key := "%s %s %s %s" % [animation, mirrored, _loot, _stroked]
+	var key := "%s %s %s %s %s" % [animation, mirrored, _loot, _stroked, animation == "flyfire"]
 	if key == _shape_key:
 		return
 	_shape_key = key
@@ -2246,7 +2332,7 @@ func _set_shape(animation: String, mirrored: bool) -> void:
 	if _stroked:  # room for the hearts
 		for corner: Vector2 in [Vector2(-_margin * 0.5, 0.0), Vector2(_size.x + _margin * 0.5, 0.0)]:
 			points.append(corner)
-	if animation in LOOSE:
+	if animation in LOOSE or animation == "flyfire":
 		points = [Vector2(-_margin, 0), Vector2(_size.x + _margin, 0), _size + Vector2(_margin, 0), Vector2(-_margin, _size.y)]
 	for i in points.size():
 		points[i].x += _margin

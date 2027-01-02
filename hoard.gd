@@ -13,7 +13,7 @@ const ROWS := [8, 7, 5, 3, 1]
 const PIECE := 24.0
 const AREA := Vector2i(190, 120)
 const TOSS_SECONDS := 0.45
-## A press that travels less than this is a poke, not a drag.
+## It stays put until the pointer has travelled this far with the button held.
 const SLACK := 6
 
 var file := "user://hoard.cfg"
@@ -66,6 +66,8 @@ func _ready() -> void:
 			if kind in _textures and not is_full():
 				pieces.append(kind)
 		along = clampf(float(saved.get_value("hoard", "along", along)), 0.0, 1.0)
+	if _area.size.x:
+		settle(_area)
 	_refresh()
 
 
@@ -179,6 +181,7 @@ func _on_input(event: InputEvent) -> void:
 			_dragged = false
 			_from = pointer.call().x
 			_was = position.x
+			poked.emit()  # at once: touching it is enough, and so is taking hold of it
 		else:
 			_let_go()
 	elif event is InputEventMouseMotion and _pressed:
@@ -196,7 +199,6 @@ func _let_go() -> void:
 		return
 	_pressed = false
 	if not _dragged:
-		poked.emit()
 		return
 	along = float(position.x - _area.position.x) / maxf(_area.size.x - size.x, 1.0)
 	_save()

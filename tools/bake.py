@@ -995,6 +995,8 @@ animation("idle", 48, lambda i: idle(i / 48), lambda i: standing(1.5 * math.sin(
 for level, degrees in ((1, 7), (2, 15)):
     animation(f"talk{level}", 48, lambda i: idle(i / 48), lambda i: standing(1.5 * math.sin(i / 48 * math.tau)),
               shut=lambda i: i in (30, 31), jaw_at=lambda i, degrees=degrees: degrees)
+# Flying with the mouth wide open, to breathe fire from the air.
+animation("flyfire", 24, lambda i: fly(i / 24), lambda i: beating(i / 24), yaw_at=lambda i: FLY_YAW, jaw_at=lambda i: 22)
 animation("circle", 36, lambda i: walk((i % 18) / 18), lambda i: rocking((i % 18) / 18), yaw_at=lambda i: i * 10)
 animation("fly", 24, lambda i: fly(i / 24), lambda i: beating(i / 24), yaw_at=lambda i: FLY_YAW)
 
