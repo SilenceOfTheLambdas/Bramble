@@ -32,7 +32,7 @@ func run() -> void:
 	match case:
 		"reacts":
 			for clip: String in ["laugh", "fright", "cheer", "peek"]:
-				pet.begin(clip)
+				pet.movement.begin(clip)
 				check(await until_clip("view", 6.0), "goes on watching after a %s" % clip)
 		"moved":
 			video(1600)

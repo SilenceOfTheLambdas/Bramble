@@ -22,7 +22,7 @@ func _scorch(spot: Vector2) -> void:
 		_scorches.pop_front().queue_free()
 	var mark := Scorch.new()
 	mark.pointer = pet.pointer
-	mark.place(at, pet.ratio / 1.28)
+	mark.place(at, pet.look.ratio / 1.28)
 	mark.tree_exiting.connect(func() -> void: _scorches.erase(mark))
 	_scorches.append(mark)
 	pet.add_child(mark)
@@ -44,16 +44,16 @@ func mind() -> void:
 
 
 func huff() -> void:
-	var mouth := pet.mouth()
-	flames.smoke(mouth[0] / pet.ratio, mouth[1])
-	flames.smoke(mouth[0] / pet.ratio, mouth[1].rotated(-0.5))
+	var mouth := pet.look.mouth()
+	flames.smoke(mouth[0] / pet.look.ratio, mouth[1])
+	flames.smoke(mouth[0] / pet.look.ratio, mouth[1].rotated(-0.5))
 	huffing = true
 
 
 ## Blows flames from the mouth, which moves with the pictures, then a little smoke.
 func breathe(delta: float) -> void:
-	var mouth := pet.mouth()
-	var from := mouth[0] / pet.ratio
+	var mouth := pet.look.mouth()
+	var from := mouth[0] / pet.look.ratio
 	var heading := mouth[1]
 	if pet.state == "blast":  # aim at the cursor, as far as the neck allows
 		var cursor := Vector2(pet.pointer() - pet.get_window().position)
@@ -62,9 +62,9 @@ func breathe(delta: float) -> void:
 			heading = Vector2(signf(heading.x) * sqrt(0.75), 0.5)
 	var strength := smoothstep(0.37, 0.44, pet.progress) * smoothstep(0.74, 0.68, pet.progress)
 	flames.advance(delta, from, heading, strength)
-	var before := pet.progress - delta / pet.MOVES["fire"]
+	var before := pet.progress - delta / pet.movement.MOVES["fire"]
 	if before < 0.55 and pet.progress >= 0.55:
-		_scorch(mouth[0] + heading * FLAME_REACH * pet.ratio)
+		_scorch(mouth[0] + heading * FLAME_REACH * pet.look.ratio)
 	for at: float in [0.76, 0.79, 0.82]:
 		if before < at and pet.progress >= at:
 			flames.smoke(from, heading)
@@ -72,21 +72,21 @@ func breathe(delta: float) -> void:
 
 ## The sneeze comes out as a burst of flame.
 func sneeze(delta: float) -> void:
-	var mouth := pet.mouth()
+	var mouth := pet.look.mouth()
 	var strength := smoothstep(0.59, 0.61, pet.progress) * smoothstep(0.75, 0.7, pet.progress)
-	flames.advance(delta, mouth[0] / pet.ratio, mouth[1], strength)
+	flames.advance(delta, mouth[0] / pet.look.ratio, mouth[1], strength)
 
 
 ## Fire from the air, aimed at the pointer.
 func breathe_in_flight(delta: float) -> void:
-	var mouth := pet.mouth()
+	var mouth := pet.look.mouth()
 	var aim := Vector2(pet.pointer() - pet.get_window().position) - mouth[0]
 	var heading := mouth[1].rotated(clampf(mouth[1].angle_to(aim), -0.9, 0.9))
 	var strength := 1.0 if blow > 0.1 and blow < 1.0 else 0.0
-	flames.advance(delta, mouth[0] / pet.ratio, heading, strength)
+	flames.advance(delta, mouth[0] / pet.look.ratio, heading, strength)
 
 
 ## Flames would go off the screen if Bramble were facing a nearby edge.
 func has_room() -> bool:
 	var area := DisplayServer.screen_get_usable_rect(pet.screen)
-	return (pet.x - area.position.x if pet.direction < 0 else area.end.x - pet.size.x - pet.x) > pet.margin
+	return (pet.x - area.position.x if pet.direction < 0 else area.end.x - pet.look.size.x - pet.x) > pet.look.margin

@@ -12,7 +12,7 @@ func run() -> void:
 	pet.menu.chaos = 0 if case == "calm" else 2
 	pet.pouncing.rest = 0.0
 	var side := -facing if case == "behind" else facing
-	var middle: float = pet.x + pet.size.x / 2.0
+	var middle: float = pet.x + pet.look.size.x / 2.0
 	spot = Vector2(middle + side * (600.0 if case == "too_far" else 190.0),
 		area().end.y - {"too_high": 250.0, "raised": 80.0}.get(case, 15.0))
 	var before: float = pet.x

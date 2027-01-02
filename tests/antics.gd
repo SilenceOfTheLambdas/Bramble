@@ -11,7 +11,7 @@ func run() -> void:
 	var how := case.get_slice("_", 1)
 	stand(900.0, 1 if how == "right" else -1)
 	if how == "edge":
-		stand(area().size.x - pet.size.x - 5.0)
+		stand(area().size.x - pet.look.size.x - 5.0)
 	var before: float = pet.x
 	pet.start(antic)
 	check(await until_clip(antic, 6.0), "begins")

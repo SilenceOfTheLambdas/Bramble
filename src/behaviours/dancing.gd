@@ -64,15 +64,15 @@ func next_step(level: int) -> void:
 	var wanted := _dance_level()
 	if cow and level == 0 and wanted >= 1:
 		going_up = true
-		pet.begin("cowon")
+		pet.movement.begin("cowon")
 	elif wanted > level:
 		going_up = true
-		pet.begin(DANCE_STEPS[level + 1])
+		pet.movement.begin(DANCE_STEPS[level + 1])
 	elif wanted < level:
 		going_up = false
-		pet.begin(DANCE_STEPS[level], 1.0)
+		pet.movement.begin(DANCE_STEPS[level], 1.0)
 	else:
-		pet.begin(DANCES[level])
+		pet.movement.begin(DANCES[level])
 
 
 ## Plays a dance in time with the music. It changes only as a loop comes round, where the
@@ -89,11 +89,11 @@ func play(delta: float) -> void:
 	pet.progress += delta * rate
 	var wrapped := pet.progress >= 1.0
 	pet.progress = fposmod(pet.progress, 1.0)
-	var hurry := pet.state != "dance" and pet.is_rushing()
+	var hurry := pet.state != "dance" and pet.movement.is_rushing()
 	if pet.clip == "cow":
 		if hurry or (wrapped and _dance_level() < 1):
 			going_up = false
-			pet.begin("cowon", 1.0)
+			pet.movement.begin("cowon", 1.0)
 		return
 	var level := DANCES.find(pet.clip)
 	if (wrapped and _dance_level() != level) or hurry:

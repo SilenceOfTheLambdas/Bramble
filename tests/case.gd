@@ -135,28 +135,28 @@ func stand(along := 1000.0, direction := -1) -> void:
 	pet.x = area().position.x + along
 	pet.direction = direction
 	pet.start("idle")
-	pet.begin("idle", 0.2)
+	pet.movement.begin("idle", 0.2)
 	pet.state_left = 1e9
 
 
 func walk(along := 1000.0, direction := -1) -> void:
 	stand(along, direction)
 	pet.start("walk")
-	pet.begin("walk", 0.2)
+	pet.movement.begin("walk", 0.2)
 	pet.state_left = 1e9
-	pet.wants_turn = false
+	pet.movement.wants_turn = false
 
 
 func sleep(along := 1000.0) -> void:
 	stand(along)
 	pet.start("sleep")
-	pet.begin("coiled")
+	pet.movement.begin("coiled")
 	pet.state_left = 1e9
 
 
 ## Somewhere on him to point at.
 func body() -> Vector2:
-	return Vector2(root.position) + Vector2(pet.margin + pet.size.x * 0.45, pet.size.y * 0.68)
+	return Vector2(root.position) + Vector2(pet.look.margin + pet.look.size.x * 0.45, pet.look.size.y * 0.68)
 
 
 func press(down: bool) -> void:
@@ -202,7 +202,7 @@ func drag_pile(by: int) -> void:
 
 
 func is_on_screen() -> bool:
-	return pet.x >= area().position.x - 1.0 and pet.x <= area().end.x - pet.size.x + 1.0
+	return pet.x >= area().position.x - 1.0 and pet.x <= area().end.x - pet.look.size.x + 1.0
 
 
 func has_second_screen() -> bool:

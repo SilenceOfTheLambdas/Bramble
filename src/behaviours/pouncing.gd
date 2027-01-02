@@ -67,21 +67,21 @@ func mind(delta: float) -> void:
 func _is_prey(pointer: Vector2i) -> bool:
 	var area := DisplayServer.screen_get_usable_rect(pet.screen)
 	var height := area.end.y - pointer.y
-	var away := absf(pointer.x - (pet.x + pet.size.x / 2.0))
-	if not area.has_point(pointer) or height > pet.size.y * 0.8:
+	var away := absf(pointer.x - (pet.x + pet.look.size.x / 2.0))
+	if not area.has_point(pointer) or height > pet.look.size.y * 0.8:
 		return false
-	var side := signf(pointer.x - (pet.x + pet.size.x / 2.0))
+	var side := signf(pointer.x - (pet.x + pet.look.size.x / 2.0))
 	var goal := _goal_for(pointer, side)
-	return away > pet.size.x * 0.55 and away < pet.size.x * 1.6 and goal >= area.position.x and goal <= area.end.x - pet.size.x
+	return away > pet.look.size.x * 0.55 and away < pet.look.size.x * 1.6 and goal >= area.position.x and goal <= area.end.x - pet.look.size.x
 
 
 ## Where his window goes for his paws to land on the pointer.
 func _goal_for(pointer: Vector2i, facing: float) -> float:
-	return pointer.x - pet.size.x / 2.0 - facing * PAWS.x * pet.NORMAL_SCALE * pet.menu.size_factor
+	return pointer.x - pet.look.size.x / 2.0 - facing * PAWS.x * pet.look.NORMAL_SCALE * pet.menu.size_factor
 
 
 func is_behind(pointer: Vector2i) -> bool:
-	return (pointer.x - (pet.x + pet.size.x / 2.0)) * pet.direction < 0.0
+	return (pointer.x - (pet.x + pet.look.size.x / 2.0)) * pet.direction < 0.0
 
 
 ## From standing and facing it, the start of the creep.
@@ -89,15 +89,15 @@ func begin() -> void:
 	var pointer := pet.pointer()
 	if not _is_prey(pointer):
 		pet.start("idle")
-		pet.begin("idle")
+		pet.movement.begin("idle")
 		return
 	var area := DisplayServer.screen_get_usable_rect(pet.screen)
-	var art: float = pet.NORMAL_SCALE * pet.menu.size_factor
+	var art: float = pet.look.NORMAL_SCALE * pet.menu.size_factor
 	prey = pointer
 	_pounce_home = pet.x
 	_pounce_goal = _goal_for(pointer, pet.direction)
 	_pounce_height = clampf(area.end.y - pointer.y - PAWS.y * art, 0.0, 200.0 * art)
-	pet.begin("stalk")
+	pet.movement.begin("stalk")
 
 
 ## The time in tools/bake.py that a pounce clip is at.
@@ -106,8 +106,8 @@ func time_in(clip: String, progress: float) -> float:
 		return lerpf(0.54, 1.0, progress)
 	if clip == "fumble":
 		return lerpf(0.32, 1.0, progress)
-	var i: float = progress * (pet.counts["stalk"] - 1)
-	return 0.36 * i / 23.0 if i <= 23.0 else 0.36 + 0.18 * (i - 23.0) / (pet.counts["stalk"] - 24)
+	var i: float = progress * (pet.look.counts["stalk"] - 1)
+	return 0.36 * i / 23.0 if i <= 23.0 else 0.36 + 0.18 * (i - 23.0) / (pet.look.counts["stalk"] - 24)
 
 
 ## Moves the window through a pounce.
@@ -126,14 +126,14 @@ func move() -> void:
 			var lift := 1.0 - (1.0 - u) * (1.0 - u) if rising else u * u
 			at = [t, lerpf(a[1], b[1], smoothstep(0.0, 1.0, u)), lerpf(a[2], b[2], lift), lerpf(a[3], b[3], lift)]
 			break
-	pet.x = clampf(_pounce_home + (_pounce_goal - _pounce_home) * at[1], area.position.x, area.end.x - pet.size.x)
-	pet.altitude = at[2] * pet.NORMAL_SCALE * pet.menu.size_factor + at[3] * _pounce_height
-	pet.place_window(Vector2i(roundi(pet.x - pet.margin), roundi(area.end.y - pet.soles - pet.altitude)))
+	pet.x = clampf(_pounce_home + (_pounce_goal - _pounce_home) * at[1], area.position.x, area.end.x - pet.look.size.x)
+	pet.altitude = at[2] * pet.look.NORMAL_SCALE * pet.menu.size_factor + at[3] * _pounce_height
+	pet.movement.place_window(Vector2i(roundi(pet.x - pet.look.margin), roundi(area.end.y - pet.look.soles - pet.altitude)))
 
 
 ## How far a pounce picture is drawn to bring it into line with the rest.
 func shift(mirrored: bool) -> Vector2:
-	return Vector2((1.0 if mirrored else -1.0) * POUNCE_BACK * pet.NORMAL_SCALE * pet.menu.size_factor, 0.0)
+	return Vector2((1.0 if mirrored else -1.0) * POUNCE_BACK * pet.look.NORMAL_SCALE * pet.menu.size_factor, 0.0)
 
 
 func squashed(clip: String, t: float) -> Vector2:

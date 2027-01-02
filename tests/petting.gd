@@ -24,10 +24,10 @@ func run() -> void:
 	stroking = true
 	if case == "asleep":
 		await wait(3.0)
-		check(pet._hearts.visible and pet.state == "sleep", "has hearts, and sleeps on")
+		check(pet.look.hearts.visible and pet.state == "sleep", "has hearts, and sleeps on")
 		return
 	check(await until_clip("pet", 6.0), "leans into it")
-	check(pet._hearts.visible, "has hearts")
+	check(pet.look.hearts.visible, "has hearts")
 	match case:
 		"short", "walking":
 			await wait(1.0)

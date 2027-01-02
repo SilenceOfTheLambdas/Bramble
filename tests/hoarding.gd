@@ -19,7 +19,7 @@ func run() -> void:
 				await until(is_on_screen, 15.0)
 				drag_pile(-1200)
 			check(await until(func() -> bool: return pile.pieces.size() == 4, 60.0), "adds it to the pile")
-			var right_spot: float = clampf(pet.errands.beside_hoard(0.0), area().position.x, area().end.x - pet.size.x)
+			var right_spot: float = clampf(pet.errands.beside_hoard(0.0), area().position.x, area().end.x - pet.look.size.x)
 			check(absf(pet.x - right_spot) < 20.0, "stands beside the pile")
 			check(pet.direction == pile.side(), "faces the pile")
 		"nest":
@@ -27,7 +27,7 @@ func run() -> void:
 			stand(pile.position.x - area().position.x - 500.0)
 			pet.start("nest")
 			check(await until_clip("coiled", 40.0), "sleeps on it")
-			check(absf(pet.x + pet.size.x / 2.0 - pet.errands.hoard_middle()) < 60.0, "right on top")
+			check(absf(pet.x + pet.look.size.x / 2.0 - pet.errands.hoard_middle()) < 60.0, "right on top")
 		"limits":
 			fill_pile(7)
 			stand()

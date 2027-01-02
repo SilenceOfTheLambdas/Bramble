@@ -1,7 +1,7 @@
 """Make Bramble's sounds from scratch: python tools/sounds.py (needs numpy, which
 the Python inside Blender has).
 
-Writes art/sounds/*.wav. How loud each one plays is set in src/speech/voice.gd.
+Writes art/sounds/*.wav. How loud each one plays is set in voice.gd.
 """
 import pathlib
 import wave

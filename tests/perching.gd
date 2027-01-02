@@ -37,7 +37,7 @@ func run() -> void:
 	check(await until_clip("dangle", 30.0), "lies down on it")
 	pet.state_left = 1e9
 	await wait(1.0)
-	check(absf(root.position.y + pet.soles - top) < 2.0, "right on the edge")
+	check(absf(root.position.y + pet.look.soles - top) < 2.0, "right on the edge")
 	match case:
 		"bored":
 			pet.state_left = 0.1
@@ -48,7 +48,7 @@ func run() -> void:
 				await process_frame
 			await wait(0.2)
 			check(pet.clip == "dangle", "stays on")
-			check(absf(root.position.y + pet.soles - (top - 118)) < 2.0, "goes along with it")
+			check(absf(root.position.y + pet.look.soles - (top - 118)) < 2.0, "goes along with it")
 		"yanked":
 			helper.window_moved.emit("1", left + 700, right + 700, top - 100)
 			check(await until_clip("dazed"), "falls off")

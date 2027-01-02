@@ -42,5 +42,5 @@ func run() -> void:
 	real.menu.file = own_file("settings")
 	root.add_child(real)
 	await wait(5.0)
-	check(real.sprite.texture != null, "he is drawn")
+	check(real.look.sprite.texture != null, "he is drawn")
 	check(OS.get_name() != "Windows" or real.hotkey.can_watch(), "the helper is running")

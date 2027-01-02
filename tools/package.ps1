@@ -17,7 +17,7 @@ Get-ChildItem $out | Remove-Item -Recurse
 & $Godot --headless --path $project --import | Out-Null
 & $Godot --headless --path $project --export-release Windows "$out\Bramble.exe"
 if ($LASTEXITCODE -or -not (Test-Path "$out\Bramble.exe")) { throw 'The export failed.' }
-Copy-Item "$project\helpers\hotkey.exe" $out  # found next to the program: see src/system/hotkey.gd
+Copy-Item "$project\helpers\hotkey.exe" $out  # found next to the program: see hotkey.gd
 Copy-Item "$project\helpers\tell.cmd", "$project\helpers\bramble-terminal.ps1" $out
 
 $zip = Join-Path $project 'build\Bramble-windows.zip'

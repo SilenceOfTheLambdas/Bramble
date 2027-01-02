@@ -62,20 +62,20 @@ func mind() -> void:
 			pet.leaving.toggle()
 			makes_way = true
 	elif pet.clip == "view" and pet.state == "view":
-		var ahead: float = (video.at.get_center().x - pet.x - pet.size.x / 2.0) * pet.direction
+		var ahead: float = (video.at.get_center().x - pet.x - pet.look.size.x / 2.0) * pet.direction
 		if video_screen() != pet.screen or ahead < -60.0:
 			pet.start("watch")
 
 
 func video_screen() -> int:
-	return maxi(pet.screen_at(video.at.get_center()), 0) if video else pet.errands.home
+	return maxi(pet.screens.screen_at(video.at.get_center()), 0) if video else pet.errands.home
 
 
 func can_watch() -> bool:
 	if not video or video.full or rest > 0.0:
 		return false
 	var side := signi(video.at.get_center().x - DisplayServer.screen_get_usable_rect(pet.screen).get_center().x)
-	return video_screen() == pet.screen or (side != 0 and pet.neighbour(side) == video_screen())
+	return video_screen() == pet.screen or (side != 0 and pet.screens.neighbour(side) == video_screen())
 
 
 ## Sits to one side of the middle of the video, whichever is nearer, and faces it.
@@ -83,9 +83,9 @@ func go_and_watch() -> void:
 	var area := DisplayServer.screen_get_usable_rect(pet.screen)
 	var middle: float = video.at.get_center().x
 	var aside := clampf(video.at.size.x * 0.22, 80.0, 320.0)
-	var side := 1 if pet.x + pet.size.x / 2.0 > middle else -1
+	var side := 1 if pet.x + pet.look.size.x / 2.0 > middle else -1
 	var seat := middle + side * aside
-	if seat + pet.size.x / 2.0 > area.end.x or seat - pet.size.x / 2.0 < area.position.x:
+	if seat + pet.look.size.x / 2.0 > area.end.x or seat - pet.look.size.x / 2.0 < area.position.x:
 		side = -side
 		seat = middle + side * aside
-	pet.errands.go(seat - pet.size.x / 2.0, -side, "view")
+	pet.errands.go(seat - pet.look.size.x / 2.0, -side, "view")

@@ -17,6 +17,6 @@ func pointer() -> Vector2i:
 	return Vector2i(fake)
 
 
-func _put_pointer(at: Vector2i) -> void:
+func put_pointer(at: Vector2i) -> void:
 	fake = at
 	puts += 1

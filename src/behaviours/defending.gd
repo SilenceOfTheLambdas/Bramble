@@ -7,6 +7,7 @@ const HUNT_SECONDS := 8.0
 const BLOW_SECONDS := 1.3
 const IGNITE_AT := 0.6
 
+## Before he gives up.
 var time_left := 0.0
 ## The fire on your pointer, while there is one.
 var burn: Window = null
@@ -30,9 +31,9 @@ func _set_alight() -> void:
 func hunt(delta: float) -> float:
 	var area := DisplayServer.screen_get_usable_rect(pet.screen)
 	var pointer := pet.pointer()
-	var mouth := pet.mouth_on_screen()
-	var reach := pet.fire.FLAME_REACH * pet.ratio
-	pet.cruise_altitude = clampf(pet.height_to_reach(pointer.y), 5.0, area.size.y - pet.size.y)
+	var mouth := pet.look.mouth_on_screen()
+	var reach := pet.fire.FLAME_REACH * pet.look.ratio
+	pet.movement.cruise_altitude = clampf(pet.movement.height_to_reach(pointer.y), 5.0, area.size.y - pet.look.size.y)
 	if pet.clip != "fly" and pet.clip != "flyturn" and pet.clip != "flyturnback":
 		return 60.0
 	var ahead := (pointer.x - mouth.x) * pet.direction
@@ -45,24 +46,24 @@ func hunt(delta: float) -> float:
 			pet.fire.blow = -1.0
 			if burn:  # got you
 				pet.start("fly")
-				return pet.fly_speed()
+				return pet.movement.fly_speed()
 	else:
 		time_left -= delta
 		if time_left <= 0.0 or pet.menu.visible or pet.hotkey.full:
 			pet.voice.play("growl")  # it got away
 			pet.start("fly")
-			return pet.fly_speed()
+			return pet.movement.fly_speed()
 		if pet.clip == "fly" and ahead > 0.0 and ahead < reach and below > -reach * 0.6 and below < reach * 1.2:
 			pet.fire.blow = 0.0
 			pet.fire.huffing = true  # the last of the flames burn out by themselves
 			pet.voice.play("roar")
 	# Turning puts the mouth at the other end, so only turn for a pointer beyond that.
-	pet.wants_turn = pet.fire.blow < 0.0 and ahead < -absf(pet.size.x - 2.0 * pet.mouths["fly"][0][0].x) - 20.0
+	pet.movement.wants_turn = pet.fire.blow < 0.0 and ahead < -absf(pet.look.size.x - 2.0 * pet.look.mouths["fly"][0][0].x) - 20.0
 	# Stop short of it, so that the flames have room.
 	var short := ahead - reach * 0.6
 	if short > 0.0 and absf(below) > 60.0:
 		short = maxf(short - 80.0, 0.0)  # get level with it first
-	return clampf(short * 3.0, -90.0, pet.fly_speed())
+	return clampf(short * 3.0, -90.0, pet.movement.fly_speed())
 
 
 func on_hoard_poked() -> void:
@@ -73,4 +74,4 @@ func on_hoard_poked() -> void:
 	# After your pointer, unless the menu or something full screen is in the way.
 	pet.start("guard" if pet.menu.visible or pet.hotkey.full else "hunt")
 	if pet.state == "go":
-		pet.cruise_altitude = 70.0  # no time to climb
+		pet.movement.cruise_altitude = 70.0  # no time to climb

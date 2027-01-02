@@ -48,22 +48,22 @@ func _pick_up() -> void:
 	pet.errands.after = ""
 	pet.perching.forget()
 	pet.start("held")
-	pet.begin("pickup")
+	pet.movement.begin("pickup")
 	pet.voice.play("yelp")
 	pet.hop = 0.0
-	pet.angle = 0.0
+	pet.look.angle = 0.0
 	_swing = 0.0
-	pet.squash = 0.0
+	pet.look.squash = 0.0
 	_trail = []
 	_slack = Vector2(pet.pointer() - pet.get_window().position) - _spot_in_window(GRIP)
 
 
 ## A point of the rendered pictures, in the window, before any turning.
 func _spot_in_window(raw: Vector2) -> Vector2:
-	var spot := raw * pet.NORMAL_SCALE * pet.menu.size_factor
+	var spot := raw * pet.look.NORMAL_SCALE * pet.menu.size_factor
 	if pet.direction > 0:
-		spot.x = pet.size.x - spot.x
-	return spot + Vector2(pet.margin, 0)
+		spot.x = pet.look.size.x - spot.x
+	return spot + Vector2(pet.look.margin, 0)
 
 
 func hang(delta: float) -> void:
@@ -73,24 +73,24 @@ func hang(delta: float) -> void:
 		_trail.pop_front()
 	# The body trails behind the pointer, and swings when it stops.
 	var behind := clampf(_trail_speed().x * 0.0008, -0.75, 0.75)
-	_swing += ((behind - pet.angle) * 90.0 - _swing * 5.0) * delta
-	pet.angle = clampf(pet.angle + _swing * delta, -0.9, 0.9)
+	_swing += ((behind - pet.look.angle) * 90.0 - _swing * 5.0) * delta
+	pet.look.angle = clampf(pet.look.angle + _swing * delta, -0.9, 0.9)
 	_slack = _slack.lerp(Vector2.ZERO, 1.0 - exp(-delta * 14.0))
 
-	var screen := pet.screen_at(pointer)
+	var screen := pet.screens.screen_at(pointer)
 	if screen >= 0:
 		pet.screen = screen
 	var area := DisplayServer.screen_get_usable_rect(pet.screen)
 	var corner := pointer - _slack - _spot_in_window(GRIP)
-	pet.x = corner.x + pet.margin
-	pet.altitude = maxf(area.end.y - pet.soles - corner.y, 0.0)
-	pet.place_window(Vector2i(roundi(corner.x), roundi(area.end.y - pet.soles - pet.altitude)))
+	pet.x = corner.x + pet.look.margin
+	pet.altitude = maxf(area.end.y - pet.look.soles - corner.y, 0.0)
+	pet.movement.place_window(Vector2i(roundi(corner.x), roundi(area.end.y - pet.look.soles - pet.altitude)))
 
 
 ## Held by the tail, the body hangs a little in front. Swinging further that way would
 ## lift it out of the window, so it goes less far.
 func held_angle() -> float:
-	return pet.angle * (0.35 if pet.angle * pet.direction < 0.0 else 1.0)
+	return pet.look.angle * (0.35 if pet.look.angle * pet.direction < 0.0 else 1.0)
 
 
 ## The speed of the pointer over the last tenth of a second, or less.
@@ -110,22 +110,22 @@ func _is_flicked() -> bool:
 
 func let_go() -> void:
 	var flick := _trail_speed()
-	pet.angle = held_angle()
+	pet.look.angle = held_angle()
 	if not _is_flicked():
 		pet.start("deliver" if pet.errands.loot else "idle")
-		pet.begin("letgo")
+		pet.movement.begin("letgo")
 		return
 	pet.start("thrown")
-	pet.begin("tumble")
+	pet.movement.begin("tumble")
 	speed = flick.normalized() * minf(flick.length(), THROWN_MOST)
 	pet.direction = 1 if speed.x > 0.0 else -1
 	spin = pet.direction * clampf(speed.length() / 200.0, 7.0, 14.0)
 	hits = 0
-	middle = Vector2(pet.get_window().position) + Vector2(pet.margin, 0) + pet.size / 2.0
+	middle = Vector2(pet.get_window().position) + Vector2(pet.look.margin, 0) + pet.look.size / 2.0
 
 
 func reach() -> float:
-	return TUMBLE_REACH * pet.NORMAL_SCALE * pet.menu.size_factor
+	return TUMBLE_REACH * pet.look.NORMAL_SCALE * pet.menu.size_factor
 
 
 ## Tumbling through the air, or flat against the edge of the screen.
@@ -133,12 +133,12 @@ func hurtle(delta: float) -> void:
 	if pet.clip == "splat":
 		if wall.x and pet.progress > 0.45:
 			middle.y += 70.0 * delta  # slide down it
-		pet.squash = _splat_squash(pet.progress)
+		pet.look.squash = _splat_squash(pet.progress)
 		follow_middle()
 		return
-	pet.squash = 0.0
+	pet.look.squash = 0.0
 	speed.y += (FALL_GRAVITY if hits else THROWN_GRAVITY) * delta
-	pet.angle += spin * delta
+	pet.look.angle += spin * delta
 	middle += speed * delta
 	var radius := reach()
 	var bounds := Rect2(DisplayServer.screen_get_position(pet.screen), DisplayServer.screen_get_size(pet.screen))
@@ -147,23 +147,23 @@ func hurtle(delta: float) -> void:
 	# Sideways: on to the next screen, or into the outer edge.
 	var side := 1 if speed.x > 0.0 else -1
 	var edge := bounds.end.x if side > 0 else bounds.position.x
-	if (middle.x - edge) * side > -radius and pet.screen_at(Vector2(edge + 10.0 * side, middle.y)) < 0:
+	if (middle.x - edge) * side > -radius and pet.screens.screen_at(Vector2(edge + 10.0 * side, middle.y)) < 0:
 		middle.x = edge - radius * side
 		if hits == 0:
 			_hit(Vector2i(side, 0), edge)
 			return
 		speed.x = 0.0
 	elif (middle.x - edge) * side > 0.0:
-		pet.screen = maxi(pet.screen_at(Vector2(edge + 10.0 * side, middle.y)), 0)
+		pet.screen = maxi(pet.screens.screen_at(Vector2(edge + 10.0 * side, middle.y)), 0)
 		return
-	if speed.y < 0.0 and middle.y - radius < bounds.position.y and pet.screen_at(Vector2(middle.x, bounds.position.y - 10.0)) < 0:
+	if speed.y < 0.0 and middle.y - radius < bounds.position.y and pet.screens.screen_at(Vector2(middle.x, bounds.position.y - 10.0)) < 0:
 		middle.y = bounds.position.y + radius
 		if hits == 0:
 			_hit(Vector2i(0, -1), bounds.position.y)
 			return
 		speed.y = 0.0
 	elif middle.y < bounds.position.y:
-		pet.screen = maxi(pet.screen_at(middle), 0)
+		pet.screen = maxi(pet.screens.screen_at(middle), 0)
 	elif speed.y > 0.0 and middle.y + radius > floor_y:
 		middle.y = floor_y - radius
 		if hits == 0 and absf(speed.x) > 700.0:  # skim off the floor, and on to the edge
@@ -180,35 +180,35 @@ func _hit(side: Vector2i, at: float) -> void:
 	hits += 1
 	wall = side
 	pet.voice.play("bonk")
-	pet.begin("splat")
-	pet.squash = 0.0
+	pet.movement.begin("splat")
+	pet.look.squash = 0.0
 	if side.x:
 		pet.direction = side.x
-		pet.angle = 0.0
-		middle.x = at - (_spot_in_window(WALL).x - pet.margin - pet.size.x / 2.0)
+		pet.look.angle = 0.0
+		middle.x = at - (_spot_in_window(WALL).x - pet.look.margin - pet.look.size.x / 2.0)
 	else:
 		pet.direction = -1
-		pet.angle = PI / 2.0
-		middle.y = at + pet.size.y / 2.0
+		pet.look.angle = PI / 2.0
+		middle.y = at + pet.look.size.y / 2.0
 	follow_middle()
 
 
 func _land_in_a_heap() -> void:
 	pet.voice.play("bonk")
-	pet.begin("dazed")
-	pet.angle = 0.0
-	pet.squash = 0.45
+	pet.movement.begin("dazed")
+	pet.look.angle = 0.0
+	pet.look.squash = 0.45
 	var area := DisplayServer.screen_get_usable_rect(pet.screen)
-	pet.x = clampf(middle.x - pet.size.x / 2.0, area.position.x, area.end.x - pet.size.x)
+	pet.x = clampf(middle.x - pet.look.size.x / 2.0, area.position.x, area.end.x - pet.look.size.x)
 	pet.altitude = 0.0
-	pet.place_window(Vector2i(roundi(pet.x - pet.margin), roundi(area.end.y - pet.soles)))
+	pet.movement.place_window(Vector2i(roundi(pet.x - pet.look.margin), roundi(area.end.y - pet.look.soles)))
 
 
 func follow_middle() -> void:
-	var corner := middle - pet.size / 2.0
+	var corner := middle - pet.look.size / 2.0
 	pet.x = corner.x
-	pet.altitude = DisplayServer.screen_get_usable_rect(pet.screen).end.y - pet.soles - corner.y
-	pet.place_window(Vector2i(roundi(corner.x - pet.margin), roundi(corner.y)))
+	pet.altitude = DisplayServer.screen_get_usable_rect(pet.screen).end.y - pet.look.soles - corner.y
+	pet.movement.place_window(Vector2i(roundi(corner.x - pet.look.margin), roundi(corner.y)))
 
 
 ## Squashed flat on impact, quivering, then filling out again.

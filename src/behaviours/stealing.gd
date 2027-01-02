@@ -28,35 +28,35 @@ func swoop(delta: float) -> float:
 	if has_pointer:
 		# Anywhere the pointer went by itself is somebody pulling at it.
 		_struggle = maxf(_struggle - 400.0 * delta, 0.0) + Vector2(pointer - pointer_put).length()
-		var room := (pet.x - area.position.x) if pet.direction < 0 else (area.end.x - pet.size.x - pet.x)
+		var room := (pet.x - area.position.x) if pet.direction < 0 else (area.end.x - pet.look.size.x - pet.x)
 		if time_left <= 0.0 or _struggle > SHAKE or pet.hotkey.busy or pet.menu.visible or room < 20.0:
 			pet.start("fly")
 		return KEEP_SPEED
 
 	if time_left <= 0.0 or pet.menu.visible or not area.has_point(pointer):
 		pet.start("fly")
-		return pet.fly_speed()
-	var mouth := pet.mouth_on_screen()
-	pet.cruise_altitude = clampf(pet.height_to_reach(pointer.y), 5.0, area.size.y - pet.size.y)
+		return pet.movement.fly_speed()
+	var mouth := pet.look.mouth_on_screen()
+	pet.movement.cruise_altitude = clampf(pet.movement.height_to_reach(pointer.y), 5.0, area.size.y - pet.look.size.y)
 	if pet.clip != "fly":
 		return 60.0
-	if mouth.distance_to(pointer) < GRAB_REACH * maxf(pet.ratio, 0.8) and not pet.hotkey.busy:
+	if mouth.distance_to(pointer) < GRAB_REACH * maxf(pet.look.ratio, 0.8) and not pet.hotkey.busy:
 		has_pointer = true
 		time_left = KEEP_SECONDS
 		_struggle = 0.0
 		pointer_put = pointer
-		pet.cruise_altitude = minf(pet.altitude + 70.0, area.size.y - pet.size.y)
+		pet.movement.cruise_altitude = minf(pet.altitude + 70.0, area.size.y - pet.look.size.y)
 		pet.voice.play("chirp")
 		return KEEP_SPEED
 	var ahead := (pointer.x - mouth.x) * pet.direction
 	# Turning puts the mouth at the other end, so only turn for a pointer beyond that.
-	pet.wants_turn = ahead < -absf(pet.size.x - 2.0 * pet.mouths["fly"][0][0].x) - 20.0
+	pet.movement.wants_turn = ahead < -absf(pet.look.size.x - 2.0 * pet.look.mouths["fly"][0][0].x) - 20.0
 	if ahead > 0.0 and absf(pointer.y - mouth.y) > 60.0:
 		ahead = maxf(ahead - 80.0, 0.0)  # get level with it first
-	return clampf(ahead * 3.0, -90.0, pet.fly_speed())
+	return clampf(ahead * 3.0, -90.0, pet.movement.fly_speed())
 
 
 func can_steal() -> bool:
 	var pointer := pet.pointer()
 	return (rest <= 0.0 and pet.hotkey.can_watch() and not pet.menu.visible
-		and DisplayServer.screen_get_usable_rect(pet.screen).has_point(pointer) and pet.height_to_reach(pointer.y) > -10.0)
+		and DisplayServer.screen_get_usable_rect(pet.screen).has_point(pointer) and pet.movement.height_to_reach(pointer.y) > -10.0)
