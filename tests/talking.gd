@@ -2,7 +2,7 @@ extends "res://tests/case.gd"
 ## Remarks: when he makes them, and what stops him.
 
 const CASES := ["left", "right", "walking", "clicked", "hotkey", "switched_off", "picked_up", "full", "told_pass", "told_fail",
-	"moments", "gaps", "silent", "lines"]
+	"moments", "gaps", "silent", "petted", "woken", "thrown", "treasure", "sent", "sent_asleep", "missed", "quip_gaps", "lines"]
 
 
 func set_up() -> void:
@@ -28,6 +28,7 @@ func run() -> void:
 			chatter.notice("back")
 			check(await until(func() -> bool: return pet.bubble.visible, 6.0), "says something")
 			await wait(0.5)
+			chatter._quipped_at = chatter._now  # so that no answer takes its place
 			match case:
 				"clicked": click()
 				"hotkey": pet.leaving.toggle()
@@ -68,6 +69,53 @@ func run() -> void:
 			chatter.notice("game")
 			await wait(3.0)
 			check(not pet.bubble.visible, "says nothing")
+		"petted":
+			stroking = true
+			check(await until(func() -> bool: return pet.bubble.visible, 6.0), "answers being stroked")
+		"woken", "sent_asleep":
+			sleep()
+			await wait(0.6)
+			if case == "woken":
+				click()
+			else:
+				pet.leaving.toggle()
+			check(await until(func() -> bool: return pet.bubble.visible, 2.0), "answers")
+			if case == "sent_asleep":
+				check(await until_state("away"), "leaves")
+				await wait(0.2)
+				check(not pet.bubble.visible, "no bubble left behind")
+		"thrown":
+			pet.throwing._pick_up()
+			check(await until(func() -> bool: return pet.bubble.visible, 2.0), "protests")
+			var first: Vector2i = pet.bubble.position
+			spot = Vector2(area().position) + Vector2(500, 300)
+			await wait(0.5)
+			check(pet.bubble.position != first, "the bubble goes with him")
+			check(pet.chatter.quip("bumped", 2) != "", "a bump is not kept waiting")
+		"treasure":
+			fill_pile(3)
+			await wait(1.5)
+			poke_pile()
+			check(await until(func() -> bool: return pet.bubble.visible, 2.0), "objects")
+		"sent":
+			pet.leaving.toggle()
+			check(await until(func() -> bool: return pet.bubble.visible, 2.0), "has a parting word")
+			check(await until_state("away"), "leaves")
+			await wait(13.0)
+			pet.leaving.toggle()
+			check(await until(func() -> bool: return pet.bubble.visible, 10.0), "says hello on return")
+			check(is_on_screen(), "once he is in sight")
+		"missed":
+			pet.pouncing.rest = 1e9
+			pet.talking.quip("missed")
+			check(await until(func() -> bool: return pet.bubble.visible, 2.0), "excuses himself")
+		"quip_gaps":
+			check(chatter.quip("petted", 0) == "", "silent says nothing")
+			check(chatter.quip("petted", 2) != "", "answers")
+			check(chatter.quip("grabbed", 2) == "", "not straight after")
+			chatter._now += 46.0
+			check(chatter.quip("petted", 2) == "", "the same one waits longer")
+			check(chatter.quip("grabbed", 2) != "", "another one may")
 		"lines":
 			for moment: String in chatter.LINES:
 				var said := {}

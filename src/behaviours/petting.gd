@@ -73,6 +73,7 @@ func mind(delta: float) -> void:
 		_purr_rest = 1.15
 	if pet.state in ["walk", "idle", "potter"] and pet.altitude <= 0.0 and not pet.perching.is_on and pet.clip in ["idle", "walk", "setoff", "halt", "halthalf"]:
 		pet.start("pet")
+		pet.talking.quip("petted")
 	if pet.state != "pet" or pet.clip not in ["pet", "rollon", "roll"]:
 		return
 	_petted += delta

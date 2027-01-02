@@ -2,6 +2,31 @@ extends "res://src/bramble/part.gd"
 ## Stopping to say what there is to be said, and what he does on hearing of a commit or a build.
 
 var words := ""
+## An answer to make once he is in sight.
+var _waiting := ""
+
+
+## Says something about what you have just done to him, without stopping for it.
+func quip(moment: String) -> void:
+	if pet.snapshot_path or pet.hotkey.full or pet.menu.visible or pet.watching.video.get("full", false):
+		return
+	var said: String = pet.chatter.quip(moment, pet.menu.talk)
+	if said:
+		pet.bubble.say(said)
+
+
+## As soon as he is on the screen to be seen saying it.
+func quip_when_seen(moment: String) -> void:
+	_waiting = moment
+
+
+## Keeps the bubble above his head, whatever he is up to.
+func _follow_him() -> void:
+	# Curling up and asleep have no mouth recorded.
+	var at := Vector2(pet.get_window().position) + Vector2(pet.look.margin + pet.look.size.x / 2.0, pet.look.size.y * 0.5)
+	if not pet.look.mouths[pet.clip].is_empty():
+		at = pet.look.mouth_on_screen()
+	pet.bubble.follow(at - Vector2(0, 52.0 * pet.look.ratio), DisplayServer.screen_get_usable_rect(pet.screen), pet.direction)
 
 
 func on_event(moment: String) -> void:
@@ -16,6 +41,13 @@ func on_event(moment: String) -> void:
 
 ## Stops to say what is waiting to be said, then follows him with the bubble.
 func mind() -> void:
+	var area := DisplayServer.screen_get_usable_rect(pet.screen)
+	if _waiting and pet.x >= area.position.x and pet.x <= area.end.x - pet.look.size.x:
+		quip(_waiting)
+		_waiting = ""
+	if pet.state != "talk" and pet.bubble.is_speaking():
+		_follow_him()
+		return
 	if pet.state == "talk":
 		if words and pet.clip == "idle":
 			pet.bubble.say(words)

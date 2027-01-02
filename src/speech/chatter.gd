@@ -13,6 +13,11 @@ const HOP_SPAN := 30.0
 const LATE_UNTIL := 5  # o'clock
 ## Seconds between remarks, for each level of talking: silent, quiet, normal and chatty.
 const GAPS := [INF, 1800.0, 600.0, 180.0]
+## Seconds between answers to what you do to him, for each level of talking. The same one
+## comes again no sooner than three times that.
+const QUIP_GAPS := [INF, 180.0, 45.0, 12.0]
+## These follow hard on another answer, so they do not wait for it.
+const QUIP_NOW := ["thrown", "bumped", "called"]
 ## A remark not made within this many seconds is forgotten.
 const FRESH := 60.0
 ## Things you have just done or been waiting for are worth a sooner remark.
@@ -157,6 +162,75 @@ const LINES := {
 		"This one goes in the hoard.",
 		"Louder. My horns can't hear.",
 	],
+	"petted": [
+		"Left a bit. No, your left.",
+		"Oh, go on then.",
+		"I am a fearsome beast. Don't stop.",
+		"Behind the horns. Yes. There.",
+		"This changes nothing.",
+		"You've done this before.",
+		"Careful, I might purr. Too late.",
+		"More. I'm not asking.",
+	],
+	"grabbed": [
+		"Oi! That's my tail!",
+		"Put me down. Gently. Please.",
+		"I can fly on my own, you know.",
+		"Unhand the dragon!",
+		"This is very undignified.",
+		"Where are we going? Is it snacks?",
+	],
+	"thrown": [
+		"Wheeeee!",
+		"Not the waaaall!",
+		"I regret nothing!",
+		"Incoming!",
+		"You'll hear about thiiis!",
+	],
+	"bumped": [
+		"I meant to hit that wall.",
+		"Ow. Nice throw, though.",
+		"Which way is up?",
+		"Again! No. Maybe. Ow.",
+		"The floor started it.",
+		"Ten out of ten. My head disagrees.",
+	],
+	"woken": [
+		"Five more minutes.",
+		"I was dreaming about gold.",
+		"Who poked the dragon?",
+		"I'm up. I'm not happy, but I'm up.",
+		"Mmf. Is it treasure? No? Rude.",
+		"I wasn't snoring.",
+	],
+	"treasure": [
+		"MINE.",
+		"Hands off the hoard!",
+		"I counted those!",
+		"Thief! I mean you!",
+		"That's my retirement fund!",
+	],
+	"missed": [
+		"I meant to miss.",
+		"The pointer moved. Cheating.",
+		"You saw nothing.",
+		"That was a practice pounce.",
+		"Next time, little arrow.",
+	],
+	"sent": [
+		"Fine. I've got dragon things to do.",
+		"I'll go. I'll take the treasure too.",
+		"Call me when it's boring.",
+		"Off I pop!",
+		"Suit yourself.",
+	],
+	"called": [
+		"Miss me?",
+		"The dragon returns!",
+		"I was only behind the screen.",
+		"Did someone say treasure?",
+		"Back by popular demand. Yours.",
+	],
 }
 
 ## The remark waiting to be made, or "".
@@ -169,6 +243,7 @@ var _now := 0.0
 var _waiting_since := 0.0
 var _spoke_at := -1e9
 var _said_at := {}
+var _quipped_at := -1e9
 var _bags := {}
 var _program := 0
 var _games := {}
@@ -253,6 +328,21 @@ func take() -> String:
 	pending = ""
 	_spoke_at = _now
 	_said_at[moment] = _now
+	return _draw_line(moment)
+
+
+## An answer to something you have just done to him, or "" if it is too soon for one.
+func quip(moment: String, level: int) -> String:
+	if level == 0 or _now - _said_at.get(moment, -1e9) < QUIP_GAPS[level] * 3.0:
+		return ""
+	if moment not in QUIP_NOW and _now - _quipped_at < QUIP_GAPS[level]:
+		return ""
+	_quipped_at = _now
+	_said_at[moment] = _now
+	return _draw_line(moment)
+
+
+func _draw_line(moment: String) -> String:
 	if not _bags.get(moment):
 		var bag: Array = LINES[moment].duplicate()
 		bag.shuffle()

@@ -71,6 +71,7 @@ func on_hoard_poked() -> void:
 	if pet.errands.loot or burn or pet.state in ["fetch", "blast", "leave", "away", "held", "thrown", "hunt"] or (pet.state == "visit" and pet.errands.after in ["guard", "hunt"]) or (pet.state == "go" and pet.errands.then == "blast"):
 		return
 	pet.voice.play("growl")
+	pet.talking.quip("treasure")
 	# After your pointer, unless the menu or something full screen is in the way.
 	pet.start("guard" if pet.menu.visible or pet.hotkey.full else "hunt")
 	if pet.state == "go":

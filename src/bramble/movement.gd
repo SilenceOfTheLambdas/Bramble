@@ -334,6 +334,8 @@ func _finish(at_end: bool) -> void:
 					pet.start("idle")
 				leave_standing()
 		"spring", "fumble":
+			if pet.clip == "fumble" and pet.state == "pounce":
+				pet.talking.quip("missed")
 			if pet.state == "pounce":
 				pet.start("idle")
 			leave_standing()

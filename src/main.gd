@@ -454,7 +454,10 @@ func _click() -> void:
 		if clip not in ["spring", "fumble"]:
 			start("idle")
 	elif state in ["potter", "circle", "sleep", "perch", "view", "dance", "pet", "talk"]:
+		var asleep := state == "sleep"
 		start("idle")
+		if asleep:
+			talking.quip("woken")
 	elif clip in ["idle", "walk"]:
 		hop = 0.4
 

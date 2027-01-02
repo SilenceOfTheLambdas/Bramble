@@ -23,6 +23,7 @@ func toggle() -> void:
 			pet.menu.hide()
 			pet.hoard.away = true
 			pet.start("leave")
+			pet.talking.quip("sent")
 			var edges: Array[int] = pet.screens.free_edges()
 			pet.errands.exit = 0
 			if edges:
@@ -38,6 +39,7 @@ func is_gone() -> bool:
 
 func vanish() -> void:
 	pet.state = "away"
+	pet.bubble.hush()
 	pet.look.sprite.visible = false
 	pet.errands.loot_sprite.visible = false
 	var area := DisplayServer.screen_get_usable_rect(pet.screen)
@@ -61,3 +63,4 @@ func _come_back() -> void:
 	else:
 		pet.errands.go(randf_range(area.position.x + 250.0, area.end.x - pet.look.size.x - 250.0), 0, "idle")
 	pet.movement.cruise_altitude = 200.0
+	pet.talking.quip_when_seen("called")

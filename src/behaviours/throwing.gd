@@ -56,6 +56,7 @@ func _pick_up() -> void:
 	pet.look.squash = 0.0
 	_trail = []
 	_slack = Vector2(pet.pointer() - pet.get_window().position) - _spot_in_window(GRIP)
+	pet.talking.quip("grabbed")
 
 
 ## A point of the rendered pictures, in the window, before any turning.
@@ -117,6 +118,7 @@ func let_go() -> void:
 		return
 	pet.start("thrown")
 	pet.movement.begin("tumble")
+	pet.talking.quip("thrown")
 	speed = flick.normalized() * minf(flick.length(), THROWN_MOST)
 	pet.direction = 1 if speed.x > 0.0 else -1
 	spin = pet.direction * clampf(speed.length() / 200.0, 7.0, 14.0)
@@ -196,6 +198,7 @@ func _hit(side: Vector2i, at: float) -> void:
 func _land_in_a_heap() -> void:
 	pet.voice.play("bonk")
 	pet.movement.begin("dazed")
+	pet.talking.quip("bumped")
 	pet.look.angle = 0.0
 	pet.look.squash = 0.45
 	var area := DisplayServer.screen_get_usable_rect(pet.screen)

@@ -37,6 +37,7 @@ func run() -> void:
 				await wait(0.6)
 				if case == "told_awake":
 					pet.chatter.notice("back")
+					pet.chatter._quipped_at = pet.chatter._now  # the remark, not an answer to the click
 				click()
 				stroking = true
 				await wait(3.0)
