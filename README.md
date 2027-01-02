@@ -56,7 +56,7 @@ small arrow beside the clock. Before deleting the program, switch off "Start wit
 | Turn on **Comment on what I do** | a speech bubble now and then: games, long sessions, late nights, coming back, music |
 | **Watch my projects...** | remarks on commits, merges and reverts in the Git projects in a folder you choose |
 | **Last program: A game / Not one** | tells him what he got wrong about the program you were just using |
-| Run `tell.cmd pass`, `fail` or `done` | lets a script or build tool tell him; `bramble-terminal.ps1` does it for failed and long PowerShell commands |
+| Run `tell.cmd pass`, `fail` or `done` | with **Comment on what I do** on, scripts can tell him how things went: `pass` earns a coin if the hoard has room, `fail` gets a little puff of smoke, and `done` can get a remark. `bramble-terminal.ps1` tells him about failed and long PowerShell commands |
 | **Touch** his treasure | he flies after your pointer and sets it alight; shake it to put the fire out, or keep away from him for eight seconds |
 | **Drag** his treasure | slides the pile along the bottom of the screen, and it stays where you leave it. He will not like it |
 | **Drag** him | dangles by the tail, then flies down when you let go |

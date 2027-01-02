@@ -409,7 +409,7 @@ func _ready() -> void:
 	add_child(_chatter)
 	add_child(_bubble)
 	add_child(_events)
-	_events.happened.connect(_chatter.notice)
+	_events.happened.connect(_on_event)
 	_events.watch(_menu.chatter, _menu.projects)
 	_hotkey.game_quit.connect(func() -> void:
 		if _menu.chatter:
@@ -674,10 +674,7 @@ func _mind_petting(delta: float) -> void:
 	if _petted >= TREAT_AFTER and _treat_rest <= 0.0:
 		_treating = true
 	if _menu.chaos == 2 and _petted >= TOO_MUCH:  # enough!
-		var mouth := _mouth()
-		_flames.smoke(mouth[0] / _ratio, mouth[1])
-		_flames.smoke(mouth[0] / _ratio, mouth[1].rotated(-0.5))
-		_huffing = true
+		_huff()
 		_voice.play("growl")
 		_treating = false
 		_treat_rest = TREAT_REST
@@ -685,6 +682,23 @@ func _mind_petting(delta: float) -> void:
 		_stroked = false
 		_strokes.clear()
 		_start("idle")
+
+
+func _huff() -> void:
+	var mouth := _mouth()
+	_flames.smoke(mouth[0] / _ratio, mouth[1])
+	_flames.smoke(mouth[0] / _ratio, mouth[1].rotated(-0.5))
+	_huffing = true
+
+
+func _on_event(moment: String) -> void:
+	_chatter.notice(moment)
+	if _snapshot_path or _state in ["away", "leave"] or _hotkey.full:
+		return
+	if moment == "pass" and not _hoard.away:
+		_hoard.add("coin", _mouth_on_screen())
+	elif moment == "fail" and _clip != "fire" and _blow < 0.0 and not _huffing:
+		_huff()
 
 
 ## Stops to say what is waiting to be said, then follows him with the bubble.
