@@ -1,4 +1,4 @@
-extends "res://hotkey.gd"
+extends "res://src/system/hotkey.gd"
 ## Stands in for the Windows helper: hears nothing from the computer, and remembers what it is told.
 
 var said: Array[String] = []

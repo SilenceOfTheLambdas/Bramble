@@ -968,7 +968,7 @@ def show_bump(size):
 
 
 # On top of a window the legs hang below the floor line, so these are drawn higher up and
-# further right. The app moves them back: PERCH_SHIFT in main.gd is this in pixels.
+# further right. The app moves them back: PERCH_SHIFT in src/main.gd is this in pixels.
 PERCHED, PERCH_SHIFT = ("settledown", "dangle", "slip"), (0, 0.12, 0.34)
 
 
@@ -1522,7 +1522,7 @@ animation("cheer", REACT, cheering,
           hold_at=lambda i: nudged(on_seat(SIT + 18 * along([(0, 0), (0.2, 1), (0.78, 1), (1, 0)], leap(i, REACT)), bounce(leap(i, REACT), 0.2, 0.78, 3, 0.07) - 0.06 * along([(0, 0), (0.2, 1), (0.78, 1), (1, 0)], leap(i, REACT))), 0.2 * along([(0, 0), (0.2, 1), (0.78, 1), (1, 0)], leap(i, REACT))))
 
 # ---- Dancing. Every loop is four beats of eight pictures each, with the beat on pictures 0, 8, 16
-# ---- and 24, and starts where the movements into it end. main.gd keeps them in time.
+# ---- and 24, and starts where the movements into it end. src/main.gd keeps them in time.
 N_DANCE = 32
 FACING = 35  # turned towards the viewer
 

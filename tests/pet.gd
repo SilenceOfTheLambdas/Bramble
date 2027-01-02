@@ -1,4 +1,4 @@
-extends "res://main.gd"
+extends "res://src/main.gd"
 ## Bramble with a pretend pointer and a pretend helper.
 
 const Helper := preload("res://tests/helper.gd")

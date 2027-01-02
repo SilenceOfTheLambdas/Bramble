@@ -217,9 +217,9 @@ var _ratio := 1.0
 ## Empty room on both sides of the picture, for the flames.
 var _margin := 0.0
 var _walk_speed := 0.0
-var _menu := preload("res://menu.gd").new()
-var _hotkey := preload("res://hotkey.gd").new()
-var _voice := preload("res://voice.gd").new()
+var _menu := preload("res://src/system/menu.gd").new()
+var _hotkey := preload("res://src/system/hotkey.gd").new()
+var _voice := preload("res://src/speech/voice.gd").new()
 var _tray: StatusIndicator
 ## Outlines and mouths as rendered, before scaling.
 var _raw := {}
@@ -228,9 +228,9 @@ var _hulls := {}
 ## Where the mouth is in each picture, and a point ahead of it, by animation.
 var _mouths := {}
 var _sprite := Sprite2D.new()
-var _flames := preload("res://flames.gd").new()
-var _antics := preload("res://antics.gd").new()
-const Scorch := preload("res://scorch.gd")
+var _flames := preload("res://src/effects/flames.gd").new()
+var _antics := preload("res://src/effects/antics.gd").new()
+const Scorch := preload("res://src/effects/scorch.gd")
 var _scorches: Array[Window] = []
 var _snores: Array[Label] = []
 ## Size of the picture; the window also has a margin on each side.
@@ -267,7 +267,7 @@ var _steal_rest := 20.0
 var _pointer_put := Vector2i.ZERO
 var _struggle := 0.0
 var _loot_sprite := Sprite2D.new()
-var _hoard := preload("res://hoard.gd").new()
+var _hoard := preload("res://src/hoard/hoard.gd").new()
 var _screen := 0
 ## The screen with the treasure on it, and what to do on reaching another screen.
 var _home := 0
@@ -311,8 +311,8 @@ var _dance_up := true
 ## Whether this time it is the cow dance, and the chance of that (set by tests).
 var _cow := false
 var _cow_chance := COW_CHANCE
-var _stars := preload("res://stars.gd").new()
-var _hearts := preload("res://hearts.gd").new()
+var _stars := preload("res://src/effects/stars.gd").new()
+var _hearts := preload("res://src/effects/hearts.gd").new()
 ## How the stroking is going: where the pointer was, which way it was going, how far it has
 ## gone that way, and when it last turned back.
 var _stroke_from := Vector2i.ZERO
@@ -331,7 +331,7 @@ var _hunt_left := 0.0
 var _blow := -1.0
 ## The fire on your pointer, while there is one.
 var _burn: Window = null
-var _dust := preload("res://dust.gd").new()
+var _dust := preload("res://src/effects/dust.gd").new()
 ## Where the pointer last came to rest, for how long, and whether that chance has been taken.
 var _rest_spot := Vector2i.ZERO
 var _rested := 0.0
@@ -343,9 +343,9 @@ var _pounce_height := 0.0
 var _prey := Vector2i.ZERO
 var _last_pounce_time := 0.0
 ## What he says about what you are doing, and the bubble it appears in.
-var _chatter := preload("res://chatter.gd").new()
-var _bubble := preload("res://bubble.gd").new()
-var _events := preload("res://events.gd").new()
+var _chatter := preload("res://src/speech/chatter.gd").new()
+var _bubble := preload("res://src/speech/bubble.gd").new()
+var _events := preload("res://src/speech/events.gd").new()
 var _words := ""
 var _time := 0.0
 var _hop := 0.0
@@ -921,7 +921,7 @@ func _breathe_in_flight(delta: float) -> void:
 
 
 func _set_alight() -> void:
-	_burn = preload("res://burn.gd").new()
+	_burn = preload("res://src/effects/burn.gd").new()
 	_burn.pointer = _pointer
 	_burn.start(_menu.size_factor)
 	var burn := _burn

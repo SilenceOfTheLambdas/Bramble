@@ -13,7 +13,7 @@ var _scale := 1.0
 
 
 func _initialize() -> void:
-	_scale = load("res://main.gd").ART_SCALE
+	_scale = load("res://src/main.gd").ART_SCALE
 	var text := FileAccess.get_file_as_string(FROM + "/frames.json")
 	var data: Dictionary = JSON.parse_string(text)
 	for animation: String in data:

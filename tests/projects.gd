@@ -17,7 +17,7 @@ func run() -> void:
 	DirAccess.make_dir_recursive_absolute(_project)
 	OS.execute("git", ["init", "-q", "-b", "main", _project])
 	git(["commit", "-q", "--allow-empty", "-m", "first"])
-	var events: Node = load("res://events.gd").new()
+	var events: Node = load("res://src/speech/events.gd").new()
 	events.folder = folder + "/events"
 	root.add_child(events)
 	events.happened.connect(func(moment: String) -> void: _got.append(moment))
