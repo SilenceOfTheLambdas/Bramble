@@ -56,6 +56,7 @@ func set_up() -> void:
 	pet = load("res://tests/pet.gd").new()
 	pet.hoard.file = own_file("hoard")
 	pet.menu.file = own_file("settings")
+	pet.menu.talk = 0  # only the tests of talking have him speak
 	pet._events.folder = "user://test_events_%d" % OS.get_process_id()
 
 

@@ -11,13 +11,13 @@ const THEN_EVERY := 3600.0
 const HOPS := 8
 const HOP_SPAN := 30.0
 const LATE_UNTIL := 5  # o'clock
-## Seconds between remarks, for each level of chaos.
-const GAPS := [1800.0, 600.0, 300.0]
+## Seconds between remarks, for each level of talking: silent, quiet, normal and chatty.
+const GAPS := [INF, 1800.0, 600.0, 180.0]
 ## A remark not made within this many seconds is forgotten.
 const FRESH := 60.0
 ## Things you have just done or been waiting for are worth a sooner remark.
 const EVENTS := ["commit", "merge", "revert", "fail", "pass", "done", "quit"]
-const EVENT_GAPS := [360.0, 120.0, 60.0]
+const EVENT_GAPS := [INF, 360.0, 120.0, 45.0]
 const AGAIN := {"game": 60.0, "back": 60.0, "break": 60.0, "late": 14400.0, "hop": 1800.0, "music": 1800.0,
 	"commit": 600.0, "merge": 60.0, "revert": 60.0, "fail": 120.0, "pass": 300.0, "done": 60.0, "quit": 60.0}
 
@@ -35,6 +35,8 @@ const LINES := {
 		"Don't worry, I'll guard the snacks.",
 		"Is there a dragon in it? Am I the dragon?",
 		"Winning optional. Screaming encouraged.",
+		"Save often. Trust nobody. Especially chests.",
+		"If you need a dragon, whistle.",
 	],
 	"back": [
 		"You're back! I didn't touch anything.",
@@ -47,6 +49,8 @@ const LINES := {
 		"Did you bring me anything?",
 		"Quick, look busy. Oh, it's only you.",
 		"I definitely didn't move your stuff.",
+		"There you are. I was nearly worried.",
+		"I kept your spot warm. With fire.",
 	],
 	"break": [
 		"Two hours! Your legs have gone to sleep.",
@@ -59,6 +63,8 @@ const LINES := {
 		"Still here? Your posture is a pretzel.",
 		"Go on, five minutes. I'll mind the hoard.",
 		"Blink. Go on. There you are.",
+		"Wiggle your toes. I'm checking.",
+		"Even hoards need airing. So do you.",
 	],
 	"late": [
 		"It's late. I won't tell if you won't.",
@@ -69,6 +75,8 @@ const LINES := {
 		"I'm nocturnal. What's your excuse?",
 		"Psst. Beds exist.",
 		"Dragons hoard sleep. You should try it.",
+		"The stars are up. Why are you?",
+		"Yawn with me. Come on.",
 	],
 	"hop": [
 		"Looking for something? It's not in that tab.",
@@ -79,6 +87,8 @@ const LINES := {
 		"All that clicking. Very dramatic.",
 		"Lost something? It wasn't me.",
 		"Busy busy. Or very much not.",
+		"Round and round. Like me and my tail.",
+		"Settle down. You're making me itch.",
 	],
 	"commit": [
 		"Committed. No take-backs. Well, some.",
@@ -87,18 +97,22 @@ const LINES := {
 		"Bold commit. I like your confidence.",
 		"I hope the message says what you did.",
 		"Shiny new commit. Can I keep it?",
+		"Committed to the bit. And to Git.",
+		"Tuck it in somewhere safe.",
 	],
 	"merge": [
 		"Merged. Everyone hold your breath.",
 		"Two branches become one. Very magical.",
 		"No conflicts? Suspicious.",
 		"I helped. Emotionally.",
+		"Smooshed together. Lovely.",
 	],
 	"revert": [
 		"Undo! Undo! We saw nothing.",
 		"Going back in time, are we?",
 		"That one didn't happen. Got it.",
 		"I liked it. Briefly.",
+		"Oops, backwards. I do that too.",
 	],
 	"fail": [
 		"Red text! Wasn't me.",
@@ -107,24 +121,29 @@ const LINES := {
 		"Want me to breathe fire on it?",
 		"Have you tried staring at it?",
 		"Failed. Still proud of you. Mostly.",
+		"The computer says no. Rude computer.",
+		"Nearly. In a very far away sense.",
 	],
 	"pass": [
 		"It passed! Quick, don't touch it.",
 		"Green! I barely believe it.",
 		"Look at you, writing things that work.",
 		"Victory. Treasure, please.",
+		"All green. Like a handsome dragon.",
 	],
 	"done": [
 		"Your thing's finished. I watched it for you.",
 		"Ding! Done.",
 		"All finished. You can stop pretending to wait.",
 		"That took ages. I nearly napped.",
+		"Done! I supervised.",
 	],
 	"quit": [
 		"Done already? That was quick.",
 		"Rage quit? I saw nothing.",
 		"Short game. Short temper?",
 		"The game started it. I believe you.",
+		"That's that, then. Fancy watching me instead?",
 	],
 	"music": [
 		"Oh, I like this one.",
@@ -135,6 +154,8 @@ const LINES := {
 		"Good pick. Surprisingly.",
 		"I know all the words. Rawr, mostly.",
 		"Don't watch me. Fine, watch a bit.",
+		"This one goes in the hoard.",
+		"Louder. My horns can't hear.",
 	],
 }
 
@@ -221,9 +242,9 @@ func notice(moment: String) -> void:
 	_waiting_since = _now
 
 
-func is_due(chaos: int) -> bool:
+func is_due(level: int) -> bool:
 	var gaps: Array = EVENT_GAPS if pending in EVENTS else GAPS
-	return pending != "" and _now - _spoke_at >= gaps[chaos]
+	return pending != "" and _now - _spoke_at >= gaps[level]
 
 
 ## The words for the waiting remark. Each is used once before any comes round again.

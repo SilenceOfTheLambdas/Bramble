@@ -29,6 +29,7 @@ func run() -> void:
 		"stroked_awake", "told_awake":  # this once crashed the packaged program
 			pet.menu.chaos = 2
 			pet.menu.chatter = true
+			pet.menu.talk = 2
 			for turn in 5:
 				pet.chatter._spoke_at = -1e9
 				pet.chatter._said_at = {}

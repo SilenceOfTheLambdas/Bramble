@@ -2,12 +2,13 @@ extends "res://tests/case.gd"
 ## Remarks: when he makes them, and what stops him.
 
 const CASES := ["left", "right", "walking", "clicked", "hotkey", "switched_off", "picked_up", "full", "told_pass", "told_fail",
-	"moments", "gaps", "lines"]
+	"moments", "gaps", "silent", "lines"]
 
 
 func set_up() -> void:
 	super()
 	pet.menu.chatter = true
+	pet.menu.talk = 2
 	pet.chatter._hour = func() -> int: return 14
 
 
@@ -54,13 +55,19 @@ func run() -> void:
 			_check_moments(chatter)
 		"gaps":
 			chatter.pending = "hop"
-			for chaos: int in 3:
-				var gap: float = [1800.0, 600.0, 300.0][chaos]
+			for level: int in [1, 2, 3]:
+				var gap: float = [1800.0, 600.0, 180.0][level - 1]
 				chatter._spoke_at = chatter._now - gap + 5.0
-				check(not chatter.is_due(chaos), "chaos %d: too soon" % chaos)
+				check(not chatter.is_due(level), "level %d: too soon" % level)
 				chatter._spoke_at = chatter._now - gap - 5.0
-				check(chatter.is_due(chaos), "chaos %d: due" % chaos)
+				check(chatter.is_due(level), "level %d: due" % level)
+			check(not chatter.is_due(0), "silent is never due")
 			chatter.pending = ""
+		"silent":
+			pet.menu.talk = 0
+			chatter.notice("game")
+			await wait(3.0)
+			check(not pet.bubble.visible, "says nothing")
 		"lines":
 			for moment: String in chatter.LINES:
 				var said := {}

@@ -234,7 +234,9 @@ func _on_menu_changed() -> void:
 		dancing.on_music_gone()
 	hotkey.tell("notice on" if menu.chatter else "notice off")
 	_events.watch(menu.chatter, menu.projects)
-	if not menu.chatter:
+	if menu.talk == 0:
+		bubble.hush()
+	if not menu.chatter or menu.talk == 0:
 		chatter.reset()
 		if state == "talk":
 			start("idle")

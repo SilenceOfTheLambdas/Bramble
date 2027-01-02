@@ -11,6 +11,7 @@ func set_up() -> void:
 	chance.seed = hash(case)
 	pet.menu.chaos = chance.randi_range(0, 2)
 	pet.menu.chatter = true
+	pet.menu.talk = 2
 	pet.chatter._hour = func() -> int: return 14
 
 

@@ -9,6 +9,7 @@ signal startup_chosen(on: bool)
 signal game_marked(game: bool)
 
 const CHAOS := ["Calm", "Mildly annoying", "Full menace"]
+const TALK := ["Silent", "Quiet", "Normal", "Chatty"]
 const INK := Color("2b2321")
 const PAPER := Color("f4efd8")
 const GREEN := Color("5f8f5a")
@@ -23,6 +24,8 @@ var sound := true
 var videos := true
 ## Whether Bramble may listen to music apps and dance.
 var dance := true
+## How much he says: 0 is nothing, then quiet, normal and chatty.
+var talk := 2
 ## Whether Bramble may remark on what you are doing.
 var chatter := false
 ## A folder of Git projects he may watch, or "".
@@ -30,6 +33,8 @@ var projects := ""
 
 var _chaos_name := Label.new()
 var _size_name := Label.new()
+var _talk_name := Label.new()
+var _talk_slider := HSlider.new()
 var _chaos_slider := HSlider.new()
 var _size_slider := HSlider.new()
 var _sound_switch := CheckButton.new()
@@ -57,6 +62,7 @@ func _ready() -> void:
 	add_child(rows)
 	_add_slider(rows, "Chaos", _chaos_name, _chaos_slider, 0, 2, 1, chaos)
 	_add_slider(rows, "Size", _size_name, _size_slider, 0.75, 1.25, 0.125, size_factor)
+	_add_slider(rows, "Talking", _talk_name, _talk_slider, 0, 3, 1, talk)
 	_sound_switch.text = "Sound"
 	_sound_switch.button_pressed = sound
 	rows.add_child(_sound_switch)
@@ -102,6 +108,9 @@ func _ready() -> void:
 		_apply())
 	_size_slider.value_changed.connect(func(value: float) -> void:
 		size_factor = value
+		_apply())
+	_talk_slider.value_changed.connect(func(value: float) -> void:
+		talk = int(value)
 		_apply())
 	_sound_switch.toggled.connect(func(on: bool) -> void:
 		sound = on
@@ -188,6 +197,7 @@ func _apply() -> void:
 	saved.set_value("bramble", "chaos", chaos)
 	saved.set_value("bramble", "size", size_factor)
 	saved.set_value("bramble", "sound", sound)
+	saved.set_value("bramble", "talk", talk)
 	saved.set_value("bramble", "videos", videos)
 	saved.set_value("bramble", "dance", dance)
 	saved.set_value("bramble", "chatter", chatter)
@@ -202,6 +212,7 @@ func _read() -> void:
 		return
 	chaos = clampi(int(saved.get_value("bramble", "chaos", chaos)), 0, 2)
 	size_factor = clampf(float(saved.get_value("bramble", "size", size_factor)), 0.75, 1.25)
+	talk = clampi(int(saved.get_value("bramble", "talk", talk)), 0, 3)
 	sound = bool(saved.get_value("bramble", "sound", sound))
 	videos = bool(saved.get_value("bramble", "videos", videos))
 	dance = bool(saved.get_value("bramble", "dance", dance))
@@ -214,6 +225,7 @@ func _show_names() -> void:
 	_projects_button.text = "Stop watching my projects" if projects else "Watch my projects..."
 	_game_buttons.visible = chatter and OS.get_name() == "Windows"
 	_chaos_name.text = CHAOS[chaos]
+	_talk_name.text = TALK[talk]
 	_size_name.text = "%d%%" % roundi(size_factor * 100.0)
 
 
