@@ -5,8 +5,8 @@
 // It prints "ready" or "taken" once, then "press" for each press.
 //
 // While Bramble is after the mouse pointer it also says when to leave it alone.
-// Told "watch", it prints "busy" while a mouse button is held or something is
-// full screen, and "free" otherwise, until told "rest".
+// Told "watch", it prints "busy" while a mouse button is held or the pointer is on a
+// screen that something fills, and "free" otherwise, until told "rest".
 //
 // It also does what Godot cannot. Told "hide <window>", it keeps that window off the
 // taskbar. Told "single", it prints "second" if Bramble is already running, and the
@@ -295,6 +295,57 @@ static class Hotkey
         return SHQueryUserNotificationState(out state) == 0 && state >= 2 && state <= 4;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct Spot { public int X, Y; }
+
+    [DllImport("user32.dll")]
+    static extern bool GetCursorPos(out Spot at);
+
+    [DllImport("user32.dll")]
+    static extern IntPtr MonitorFromPoint(Spot at, int otherwise);
+
+    // Whether the screen under this point is the one given over to something full screen.
+    // The pointer is left alone there, but not on your other screens.
+    static bool IsTakenOver(Spot pointer)
+    {
+        int state;
+        if (SHQueryUserNotificationState(out state) != 0 || state < 2 || state > 4)
+            return false;
+        if (state == 4)  // presenting: hands off everywhere
+            return true;
+        const int Style = -16, ExtendedStyle = -20, Caption = 0xC00000, ClickThrough = 0x20, Topmost = 0x8;
+        IntPtr screen = MonitorFromPoint(pointer, 2);
+        var info = new Monitor();
+        info.Size = Marshal.SizeOf(info);
+        if (!GetMonitorInfo(screen, ref info))
+            return true;
+        long quarter = (long)(info.All.Right - info.All.Left) * (info.All.Bottom - info.All.Top) / 4;
+        bool taken = false;
+        EnumWindows((window, extra) =>
+        {
+            uint process;
+            GetWindowThreadProcessId(window, out process);
+            int extended = GetWindowLong(window, ExtendedStyle);
+            Box box;
+            if (process == brambleId || !IsOnScreen(window) || (extended & ClickThrough) != 0
+                || MonitorFromWindow(window, 2) != screen || !Frame(window, out box))
+                return true;
+            var kind = new StringBuilder(32);
+            GetClassName(window, kind, kind.Capacity);
+            if (kind.ToString() == "Progman" || kind.ToString() == "WorkerW")  // the desktop
+                return true;
+            // A maximised window keeps its title bar; full screen ones do without.
+            if (FillsScreen(window, box) && (GetWindowLong(window, Style) & Caption) != Caption)
+            {
+                taken = true;
+                return false;
+            }
+            // Stop at the first ordinary window of any size. Taskbars and overlays float above.
+            return (extended & Topmost) != 0 || (long)(box.Right - box.Left) * (box.Bottom - box.Top) < quarter;
+        }, IntPtr.Zero);
+        return taken;
+    }
+
     static Timer screenTimer;
 
     // Says "full" or "clear" while scorch marks are about, so that they stay off full-screen apps.
@@ -537,8 +588,9 @@ static class Hotkey
             if (asked)
                 said = null;
             asked = false;
-            if (turn % 25 == 0)
-                fullScreen = IsFullScreen();
+            Spot pointer;
+            if (turn % 5 == 0)
+                fullScreen = GetCursorPos(out pointer) && IsTakenOver(pointer);
             string now = fullScreen || IsButtonHeld() ? "busy" : "free";
             if (now != said)
                 Say(now);

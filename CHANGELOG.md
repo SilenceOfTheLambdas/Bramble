@@ -2,6 +2,12 @@
 
 What changed in each release of Bramble.
 
+## Unreleased
+
+### Fixed
+
+- A full-screen game on one screen no longer stops him taking the pointer, or pouncing on it, on another.
+
 ## v1.3.0 (2027-01-02)
 
 ### Added
