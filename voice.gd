@@ -8,6 +8,9 @@ const CUES := {
 	"flyturn": [[0.01, "flap"], [0.5, "flap"]],
 	"flyturnback": [[0.01, "flap"], [0.5, "flap"]],
 	"fire": [[0.03, "inhale"], [0.36, "roar"]],
+	"sneeze": [[0.1, "inhale"], [0.3, "inhale"], [0.46, "inhale"], [0.59, "roar"]],
+	"dizzy": [[0.08, "chirp"], [0.8, "bonk"]],
+	"toast": [[0.2, "inhale"], [0.5, "inhale"], [0.75, "purr"]],
 	"coiled": [[0.75, "snore"]],  # as the back begins to rise
 	"dangle": [[0.95, "snore"]],
 	"spring": [[0.08, "chirp"]],

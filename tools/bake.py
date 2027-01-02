@@ -15,7 +15,7 @@ import sys
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
+from mathutils import Quaternion, Matrix, Vector
 from mathutils.bvhtree import BVHTree
 from bpy_extras.object_utils import world_to_camera_view
 
@@ -410,12 +410,12 @@ def reach(world, kind, side, move):
 
 
 OFFSETS = (("leg", "L", 0.0), ("arm", "L", 0.25), ("leg", "R", 0.5), ("arm", "R", 0.75))
-STANCE, HALF_STRIDE, LIFT = 0.65, 0.085, 0.07
+STANCE, HALF_STRIDE, LIFT = 0.65, 0.085, 0.14
 
 
 def walk(phase):
     world = {}
-    bob = 0.008 * math.sin(phase * math.tau * 2)
+    bob = 0.038 * (abs(math.sin(phase * math.tau * 2)) - 0.5)
     for kind, side, offset in OFFSETS:
         step = (phase - offset) % 1.0
         swing = 1.0 - STANCE
@@ -425,10 +425,11 @@ def walk(phase):
         else:
             move = (-HALF_STRIDE + 2 * HALF_STRIDE * (step - swing) / STANCE, -bob)
         reach(world, kind, side, move)
-    nod = math.sin(phase * math.tau * 2 - 0.8) * 2.5
-    world["neck1"], world["neck2"], world["head"] = rot("X", nod), rot("X", nod * 1.3), rot("X", nod * 0.5)
+    roll = rot("Y", 3.5 * math.sin(phase * math.tau))
+    nod = math.sin(phase * math.tau * 2 - 0.9) * 6.0
+    world["neck1"], world["neck2"], world["head"] = roll @ rot("X", nod), roll @ rot("X", nod * 1.3), rot("X", nod * 0.2)
     for i, name in enumerate(("tail1", "tail2", "tail3")):
-        world[name] = rot("Z", math.sin(phase * math.tau - i * 0.9) * (6 + i * 5))
+        world[name] = rot("X", math.sin(phase * math.tau * 2 - i * 0.9) * (3 + i * 3)) @ rot("Z", math.sin(phase * math.tau - i * 0.9) * (9 + i * 8))
     for side, s in (("L", 1), ("R", -1)):
         for i, (lag, reach_) in enumerate(((0.9, 5.5), (1.4, 9), (1.9, 13))):
             beat = math.sin(phase * math.tau * 2 - lag)
@@ -436,20 +437,29 @@ def walk(phase):
     return posed(world, bob)
 
 
+def held_between(t, begin, full, fade, done):
+    """0, easing up to 1, held, and easing back."""
+    return ease((t - begin) / (full - begin)) * (1 - ease((t - fade) / (done - fade)))
+
+
 def idle(phase):
     t = phase * math.tau
     world = {}
-    bob = 0.007 * math.sin(t * 2)
+    breath = math.sin(t * 2)
+    bob = 0.022 * breath
     for kind, side, _ in OFFSETS:
-        reach(world, kind, side, (0.0, -bob))
-    look, dip = math.sin(t) * 16, math.sin(t * 2 - 0.6) * 3
+        reach(world, kind, side, (0.015 * math.sin(t), -bob))  # weight shifting
+    glance = held_between(phase, 0.55, 0.66, 0.84, 0.95)  # round to look at you
+    past = 1 + 0.15 * math.sin(math.pi * min(1.0, max(0.0, (phase - 0.62) / 0.12)))  # a little too far
+    look = math.sin(t) * 10 * (1 - glance) + 32 * glance * past
+    dip = math.sin(t * 2 - 0.9) * 5 + 2 * glance
+    cock = 12 * held_between(phase, 0.68, 0.73, 0.82, 0.9)
     world["neck1"] = rot("Z", look * 0.25) @ rot("X", dip * 0.5)
     world["neck2"] = rot("Z", look * 0.6) @ rot("X", dip)
-    world["head"] = rot("Z", look) @ rot("X", dip * 0.6)
+    world["head"] = rot("Z", look) @ rot("Y", cock) @ rot("X", dip * 0.6)
+    flick = held_between(phase, 0.18, 0.26, 0.34, 0.48)
     for i, name in enumerate(("tail1", "tail2", "tail3")):
-        world[name] = rot("Z", math.sin(t * 2 - i * 0.8) * (5 + i * 7))
-    for side, s in (("L", 1), ("R", -1)):
-        world["wing1." + side] = rot("Y", math.sin(t * 2 - 0.5) * 3 * s)
+        world[name] = rot("X", flick * (8 + i * 16)) @ rot("Z", math.sin(t * 2 - i * 0.9) * (8 + i * 11))
     return posed(world, bob)
 
 
@@ -458,15 +468,16 @@ def fly(phase):
     world, grow = {}, {}
     for side, s in (("L", 1), ("R", -1)):
         # Front paws tuck up, back legs trail.
-        for name, turn in (("arm1", -18), ("arm2", 55), ("paw", 60), ("leg1", 28), ("leg2", 40), ("foot", 55)):
-            world[f"{name}.{side}"] = rot("X", turn)
+        trail = math.cos(t - 2.6 + (0.5 if side == "R" else 0.0))
+        for name, turn, swing in (("arm1", -18, 6), ("arm2", 55, 10), ("paw", 60, 14), ("leg1", 28, 8), ("leg2", 40, 12), ("foot", 55, 16)):
+            world[f"{name}.{side}"] = rot("X", turn + swing * trail)
     wave = math.cos(t - 2.0)
     world["neck1"] = rot("X", 17 + wave * 4)
     world["neck2"] = rot("X", 21 + wave * 6)
     world["head"] = rot("X", 4 + wave * 3)
     for i, name in enumerate(("tail1", "tail2", "tail3")):
-        world[name] = rot("X", 6 + math.cos(t - 1.2 - i * 0.8) * (5 + i * 5))
-    return posed(world, -0.06 * math.cos(t) + 0.06, grow)
+        world[name] = rot("X", 6 + math.cos(t - 1.2 - i * 0.8) * (7 + i * 8))
+    return posed(world, -0.095 * math.cos(t) + 0.095, grow)
 
 
 def lying(rest=0.0):
@@ -810,14 +821,17 @@ def flight_wing(side, phase, reach=1.0, flare=0.0):
         span *= 1 - 0.3 * fold * outer
         # Leading edge up at the top of the beat, and down for the power stroke.
         # "flare" raises it further, showing the membrane to the front in a turn.
-        pitch = math.radians(-16 + 34 * (degrees - BOTTOM) / (TOP - BOTTOM) + flare)
-        return shoulder(side) + Vector((side * (0.02 + span * math.cos(height)), chord * math.cos(pitch),
+        level = -16 + 34 * (degrees - BOTTOM) / (TOP - BOTTOM)
+        # On the way up the membrane hangs from the arm, so that it is never edge-on.
+        hung = min(1.0, 1.6 * fold) if side < 0 else min(1.0, 3 * fold) * min(1.0, max(0.0, (stroke(phase)[0] + 24) / 2))
+        pitch = math.radians(level + ((82 if side > 0 else 10) + (45 - (82 if side > 0 else 10)) * min(1.0, flare / 24) - level) * hung + flare)
+        return shoulder(side) + Vector((side * (0.02 + span * math.cos(height)), chord * math.cos(pitch) + 0.6 * fold * span,
                                         span * math.sin(height) - chord * math.sin(pitch) + lift))
 
     return build_wing(wrist, tips, bows, solid)
 
 
-MEMBRANE = [flat_material("membrane", (104, 99, 52)), flat_material("membrane shade", (88, 85, 46))]
+MEMBRANE = [flat_material("membrane", (164, 104, 62)), flat_material("membrane shade", (140, 86, 52))]
 RIB = flat_material("rib", (95, 127, 78))
 INK_FLAT = flat_material("wing ink", INK)
 INK_FLAT.use_backface_culling = False
@@ -870,7 +884,13 @@ def opening(amount):
         pieces = folding_wing(side, 0.0)
         for (mesh, _), (open_mesh, _) in zip(pieces, flight_wing(side, 0.0)):
             for vertex, other in zip(mesh.vertices, open_mesh.vertices):
-                vertex.co = vertex.co.lerp(other.co, ease(amount))
+                pivot, w = shoulder(side), ease(amount)
+                a, b = vertex.co - pivot, other.co - pivot
+                if a.length > 1e-4 and b.length > 1e-4:
+                    turn = Quaternion().slerp(a.rotation_difference(b), w)
+                    vertex.co = pivot + (turn @ a).normalized() * (a.length + (b.length - a.length) * w)
+                else:
+                    vertex.co = vertex.co.lerp(other.co, w)
             bpy.data.meshes.remove(open_mesh)
         return pieces
     return make
@@ -922,6 +942,9 @@ def note_mouth(name):
     bpy.context.view_layer.update()
     turned = rig.matrix_world @ rig.pose.bones["head"].matrix @ rig.data.bones["head"].matrix_local.inverted()
     spots = [world_to_camera_view(scene, scene.camera, turned @ p) for p in (MOUTH, AHEAD, CROWN)]
+    if name == "toast":  # and the paw that holds the stick
+        paw = (rig.matrix_world @ rig.pose.bones["paw.L"].matrix).translation
+        spots.append(world_to_camera_view(scene, scene.camera, paw))
     mouths.setdefault(name, []).append([round(c, 1) for q in spots for c in (q.x * PIXELS[0], (1 - q.y) * PIXELS[1])])
 
 
@@ -985,19 +1008,49 @@ stand = idle(0.0)
 
 
 def rocking(phase, amount=1.0):
-    return standing(1.8 * amount * math.sin(phase * math.tau * 2 - 1.0))
+    return standing(8 * amount * math.sin(phase * math.tau * 2 - 1.4))
 
 
 animation("walk", 24, lambda i: walk(i / 24), lambda i: rocking(i / 24))
-animation("idle", 48, lambda i: idle(i / 48), lambda i: standing(1.5 * math.sin(i / 48 * math.tau)),
-          shut=lambda i: i in (30, 31))
+animation("idle", 48, lambda i: idle(i / 48), lambda i: standing(5 * math.sin(i / 48 * math.tau * 2) + 5 * held_between(i / 48, 0.36, 0.41, 0.43, 0.5) * math.sin(i * 2.1)),
+          shut=lambda i: i in (11, 12, 27, 28, 45))
 # Talking: the same as standing, with the mouth part open and wide open.
-for level, degrees in ((1, 7), (2, 15)):
-    animation(f"talk{level}", 48, lambda i: idle(i / 48), lambda i: standing(1.5 * math.sin(i / 48 * math.tau)),
-              shut=lambda i: i in (30, 31), jaw_at=lambda i, degrees=degrees: degrees)
+for level, degrees in ((1, 10), (2, 22)):
+    animation(f"talk{level}", 48, lambda i: idle(i / 48), lambda i: standing(5 * math.sin(i / 48 * math.tau * 2) + 5 * held_between(i / 48, 0.36, 0.41, 0.43, 0.5) * math.sin(i * 2.1)),
+              shut=lambda i: i in (11, 12, 27, 28, 45), jaw_at=lambda i, degrees=degrees: degrees)
+def thrust(phase):
+    """In flight with the neck stretched out and the head down behind the flames."""
+    pose = fly(phase)
+    world = dict(pose[0])
+    shake = math.sin(phase * math.tau * 4) * 2
+    world["neck1"], world["neck2"], world["head"] = rot("X", 24 + shake), rot("X", 30 + shake), rot("X", 6)
+    return world, pose[1], pose[2]
+
+
 # Flying with the mouth wide open, to breathe fire from the air.
-animation("flyfire", 24, lambda i: fly(i / 24), lambda i: beating(i / 24), yaw_at=lambda i: FLY_YAW, jaw_at=lambda i: 22)
-animation("circle", 36, lambda i: walk((i % 18) / 18), lambda i: rocking((i % 18) / 18), yaw_at=lambda i: i * 10)
+animation("flyfire", 24, lambda i: thrust(i / 24), lambda i: beating(i / 24), yaw_at=lambda i: FLY_YAW, jaw_at=lambda i: 22)
+def legs(move, body_up, neck):
+    """Standing with the body lower or higher over planted feet."""
+    world = dict(stand[0])
+    for kind, side, _ in OFFSETS:
+        reach(world, kind, side, (move, -body_up))
+    for name, share in (("neck1", 0.5), ("neck2", 0.7), ("head", -0.6)):
+        world[name] = rot("X", neck * share)
+    return posed(world, body_up)
+
+
+def swung(pose, head, tail):
+    """A pose with the neck and head turned one way and the tail the other."""
+    total = dict(pose[0])
+    for name, share in (("neck1", 0.35), ("neck2", 0.7), ("head", 1.0)):
+        total[name] = rot("Z", head * share) @ total[name]
+    for name, share in (("tail1", 0.3), ("tail2", 0.7), ("tail3", 1.0)):
+        total[name] = rot("Z", -tail * share) @ total[name]
+    return total, pose[1], pose[2]
+
+
+animation("circle", 36, lambda i: swung(walk((i % 18) / 18), 40 * math.sin(math.pi * i / 36), 30 * math.sin(math.pi * i / 36)),
+          lambda i: rocking((i % 18) / 18), yaw_at=lambda i: i * 10 - 18 * math.sin(i / 36 * math.tau), shut=lambda i: 15 <= i <= 21, jaw_at=lambda i: 10 * held_between(i / 36, 0.35, 0.45, 0.55, 0.65))
 animation("fly", 24, lambda i: fly(i / 24), lambda i: beating(i / 24), yaw_at=lambda i: FLY_YAW)
 
 
@@ -1009,8 +1062,23 @@ def joining(name, count, start, gain):
         t = (i + 1) / (count + 1) if gain else i / count
         return start + 0.5 * t, ease(t if gain else 1 - t)
 
-    animation(name, count, lambda i: blend(stand, walk(amount(i)[0] % 1.0), amount(i)[1]),
-              lambda i: rocking(*amount(i)))
+    def pose(i):
+        t = i / (count - 1)
+        mixed = blend(stand, walk(amount(i)[0] % 1.0), amount(i)[1])
+        def leaning_at(u):
+            if gain:  # rocks back, then leads with the head
+                return -22 * math.sin(min(1.0, u / 0.45) * math.pi) + 14 * math.sin(max(0.0, u - 0.45) / 0.55 * math.pi)
+            return 28 * math.sin(u * math.pi * 2) * (1 - u)  # the head carries on, comes back past, and settles
+        lean, after = leaning_at(t), leaning_at(max(0.0, t - 0.12) if t < 1 else 1.0)
+        mixed = blend(mixed, legs(0.0, -0.06, 0), 0.45 * held_between(t, 0.0, 0.25, 0.3, 0.7))
+        world = dict(mixed[0])
+        for bone_name, share in (("neck1", 0.4), ("neck2", 0.8), ("head", 0.5)):
+            world[bone_name] = rot("X", lean * share) @ world[bone_name]
+        for j, bone_name in enumerate(("tail1", "tail2", "tail3")):
+            world[bone_name] = rot("X", -after * (0.4 + 0.4 * j)) @ world[bone_name]
+        return world, mixed[1], mixed[2]
+
+    animation(name, count, pose, lambda i: rocking(*amount(i)), shut=lambda i: not gain and 2 <= i <= 5)
 
 
 joining("setoff", 12, 0.5, True)
@@ -1018,17 +1086,7 @@ joining("halt", 12, 0.0, False)
 joining("halthalf", 12, 0.5, False)
 
 
-def legs(move, body_up, neck):
-    """Standing with the body lower or higher over planted feet."""
-    world = dict(stand[0])
-    for kind, side, _ in OFFSETS:
-        reach(world, kind, side, (move, -body_up))
-    for name, share in (("neck1", 0.5), ("neck2", 0.7), ("head", -0.6)):
-        world[name] = rot("X", neck * share)
-    return posed(world, body_up)
-
-
-CROUCH, STRETCH = legs(-0.02, -0.10, 22), legs(0.03, 0.035, -6)
+CROUCH, STRETCH = legs(-0.02, -0.12, 24), legs(0.03, 0.035, -6)
 
 
 def through(keys, t):
@@ -1045,14 +1103,14 @@ def leap(i, count=18):
 
 # Crouch with the wings going up, then spring off the ground on the downstroke.
 animation("takeoff", 18,
-          lambda i: through([(0, stand), (0.42, CROUCH), (0.62, STRETCH), (1, fly(0.4))], leap(i)),
+          lambda i: through([(0, stand), (0.06, stand), (0.3, CROUCH), (0.46, CROUCH), (0.64, STRETCH), (1, fly(0.4))], leap(i)),
           lambda i: opening(leap(i) / 0.45) if leap(i) < 0.45 else beating(0.4 * (leap(i) - 0.45) / 0.55),
           yaw_at=lambda i: FLY_YAW * ease((leap(i) - 0.3) / 0.7))
 # Reach for the ground, sink into the landing and stand up as the wings fold.
 animation("land", 18,
-          lambda i: through([(0, fly(0.0)), (0.4, STRETCH), (0.62, CROUCH), (1, stand)], leap(i)),
+          lambda i: through([(0, fly(0.0)), (0.36, STRETCH), (0.54, CROUCH), (0.66, CROUCH), (0.86, legs(0.01, 0.02, -8)), (0.94, stand), (1, stand)], leap(i)),
           lambda i: opening(1 - (leap(i) - 0.25) / 0.7),
-          yaw_at=lambda i: FLY_YAW * (1 - ease(leap(i) / 0.85)))
+          yaw_at=lambda i: FLY_YAW * (1 - ease(leap(i) / 0.85)), shut=lambda i: 0.5 < leap(i) < 0.7)
 
 
 def braced(move, body_up, neck1, neck2, head):
@@ -1093,16 +1151,6 @@ animation("fire", FIRE, blasting,
 
 # Turning is a real movement: the head leads, the tail follows, the feet step
 # (or the wings beat) and the body banks into the curve.
-def swung(pose, head, tail):
-    """A pose with the neck and head turned one way and the tail the other."""
-    total = dict(pose[0])
-    for name, share in (("neck1", 0.35), ("neck2", 0.7), ("head", 1.0)):
-        total[name] = rot("Z", head * share) @ total[name]
-    for name, share in (("tail1", 0.3), ("tail2", 0.7), ("tail3", 1.0)):
-        total[name] = rot("Z", -tail * share) @ total[name]
-    return total, pose[1], pose[2]
-
-
 def turning(name, count, sense, airborne):
     """Frames from facing left to facing right. "sense" is -1 for frames played in
     reverse, which have their steps and wingbeats reversed to come out forwards."""
@@ -1113,11 +1161,12 @@ def turning(name, count, sense, airborne):
     def pose_at(i):
         t, bend = step(i)
         pose = fly((2 * t * sense) % 1.0) if airborne else walk((2 * t * sense) % 1.0)
-        return swung(pose, 34 * bend, 42 * bend)
+        lead = math.sin(math.pi * min(1.0, t * 1.6)) * sense
+        return swung(pose, 56 * lead, 46 * bend)
 
     def wing_at(i):
         t, bend = step(i)
-        return beating((2 * t * sense) % 1.0, 1.0 - 0.12 * abs(bend), 48 * abs(bend)) if airborne else rocking(2 * t * sense)
+        return beating((2 * t * sense) % 1.0, 1.0 - 0.12 * abs(bend), 48 * abs(bend)) if airborne else opening(0.6 * abs(bend))
 
     def yaw_at(i):
         t = step(i)[0]
@@ -1127,7 +1176,7 @@ def turning(name, count, sense, airborne):
     def tilt_at(i):
         bend = step(i)[1]
         # In the air, rise into the bank, keeping the wingtip clear.
-        return (24 if airborne else 5) * bend, 0.13 * abs(bend) if airborne else 0.0
+        return (24 if airborne else 7) * bend, (0.13 if airborne else 0.09) * abs(bend)
 
     animation(name, count, pose_at, wing_at, yaw_at, tilt_at=tilt_at)
 
@@ -1279,9 +1328,9 @@ def limp(phase):
         reach(world, kind, "R", (-0.12 if kind == "arm" else -0.09, 0.17 - breath))
     hang(world, "arm", "L", 6 * math.sin(t))
     hang(world, "leg", "L", 6 * math.sin(t - 0.7))
-    world["neck1"] = rot("Z", 22) @ rot("X", 74)
-    world["neck2"] = rot("Z", 26) @ rot("X", 96)
-    world["head"] = rot("Z", 18 + sway) @ rot("X", 82 + sway)
+    world["neck1"] = rot("Z", 24) @ rot("X", 62)
+    world["neck2"] = rot("Z", 30) @ rot("X", 72)
+    world["head"] = rot("Z", 26 + sway) @ rot("X", 34 + sway)
     world["tail1"] = rot("Z", -14) @ rot("X", -4)
     world["tail2"] = rot("Z", -30) @ rot("X", -14)
     world["tail3"] = rot("Z", -34) @ rot("X", -62 + sway)
@@ -1335,11 +1384,11 @@ animation("slip", SLIP,
 
 # ---- Watching a video, with the back to the viewer. Facing left is a yaw of 0, and
 # ---- facing straight away from the viewer is -90.
-AWAY = -50
+AWAY = -35
 SIT = 40  # degrees nose-up when sitting
 SEAT, SEATED_AT = (0, 0.02, -0.52), (0, 0.02, -0.70)
 VIEW, PEEK, PLONK, REACT = 30, 30, 30, 30
-WINGS = 0.58  # half folded: standing wings are edge-on from behind
+WINGS = 0.68  # half folded: standing wings are edge-on from behind
 
 
 def seated():
@@ -1370,6 +1419,11 @@ def sit(look=0.0, nod=0.0, roll=0.0, tail=0.0, pitch=SIT, arms=None, out=14):
     return posed(world)
 
 
+def nudged(held, forward):
+    pitch, point, place = held
+    return pitch, point, place + Vector((0, -forward, 0))
+
+
 def on_seat(pitch=SIT, up=0.0):
     return pitch, SEAT, Vector(SEATED_AT) + Vector((0, 0, up))
 
@@ -1378,7 +1432,7 @@ GLANCE = 100  # how far the head turns to look back over the shoulder
 
 
 def viewing(t, look=0.0):
-    return sit(look + 7 * math.sin(t * math.tau), -4 * math.sin(t * math.tau * 2), 0, t * math.tau)
+    return sit(look + 7 * math.sin(t * math.tau), -4 * math.sin(t * math.tau * 2), 8 * math.sin(t * math.tau), t * math.tau)
 
 
 def half_folded(t):
@@ -1421,6 +1475,11 @@ animation("plonk", PLONK, plonking, lambda i: opening(along([(0, 0), (0.3, 0.9),
                                       along([(0, 0), (0.16, -0.08), (0.33, 0.3), (0.5, 0), (0.57, 0.07), (0.64, 0), (1, 0)], leap(i, PLONK))))
 
 
+def round_to_you(t, turn=25):
+    """From facing away to nearly facing the viewer, and back."""
+    return AWAY + turn * along([(0, 0), (0.04, 0), (0.18, 1), (0.8, 1), (0.96, 0), (1, 0)], t)
+
+
 def laughing(i):
     """Throws its head back laughing, shoulders shaking, and looks round to see if you laughed too."""
     t = leap(i, REACT)
@@ -1435,17 +1494,17 @@ def frightened(i):
     """Leaps in fright, hides low behind its wings and peeps out again."""
     t = leap(i, REACT)
     scared = sit(0, -24, 0, 0.6, SIT, (-60, -60))
-    hiding = sit(0, 62, 0, 0.6, SIT)
+    hiding = sit(0, 36, 0, 0.6, SIT)
     peep = sit(0, 20, 20, 0.6, SIT)
-    return through([(0, viewing(0.0)), (0.08, scared), (0.24, scared), (0.36, hiding), (0.62, hiding), (0.74, peep), (0.86, peep), (1, viewing(0.0))], t)
+    return through([(0, viewing(0.0)), (0.05, viewing(0.0)), (0.09, scared), (0.24, scared), (0.36, hiding), (0.62, hiding), (0.74, peep), (0.86, peep), (1, viewing(0.0))], t)
 
 
 def cheering(i):
     """Up on its haunches with both arms and wings in the air, cheering."""
     t = leap(i, REACT)
-    wave = math.sin(t * math.tau * 5) * 14
-    up = sit(0, -16, 0, t * math.tau * 2, 58, (-84 + wave, -84 - wave), 48)
-    return through([(0, viewing(0.0)), (0.2, up), (0.78, up), (1, viewing(0.0))], t)
+    wave = math.sin(t * math.tau * 5) * 18
+    up = sit(0, -16, 0, t * math.tau * 2, 58, (-70 + wave, -70 - wave), 82)
+    return through([(0, viewing(0.0)), (0.05, viewing(0.0)), (0.2, up), (0.78, up), (1, viewing(0.0))], t)
 
 
 def bounce(t, start, end, times, height):
@@ -1453,12 +1512,14 @@ def bounce(t, start, end, times, height):
 
 
 animation("laugh", REACT, laughing, lambda i: opening(WINGS + 0.13 * along([(0, 0), (0.12, 1), (0.5, 1), (0.64, 0), (1, 0)], leap(i, REACT)) * math.sin(leap(i, REACT) * math.tau * 9)),
-          yaw_at=turned_away, shut=lambda i: 0.1 < leap(i, REACT) < 0.58, jaw_at=lambda i: along([(0, 0), (0.12, 18), (0.86, 14), (1, 0)], leap(i, REACT)),
+          yaw_at=lambda i: round_to_you(leap(i, REACT)), shut=lambda i: 0.1 < leap(i, REACT) < 0.8, jaw_at=lambda i: along([(0, 0), (0.12, 18), (0.86, 14), (1, 0)], leap(i, REACT)),
           hold_at=lambda i: on_seat(SIT, bounce(leap(i, REACT), 0.12, 0.5, 7, 0.02)))
 animation("fright", REACT, frightened, lambda i: opening(along([(0, WINGS), (0.1, 1), (0.26, 0.9), (0.4, 0.45), (0.7, 0.45), (1, WINGS)], leap(i, REACT))),
-          yaw_at=turned_away, hold_at=lambda i: on_seat(SIT, along([(0, 0), (0.14, 0.24), (0.28, 0), (1, 0)], leap(i, REACT))))
-animation("cheer", REACT, cheering, lambda i: opening(along([(0, WINGS), (0.2, 0.95), (0.78, 0.95), (1, WINGS)], leap(i, REACT))),
-          yaw_at=turned_away, hold_at=lambda i: on_seat(SIT + 18 * along([(0, 0), (0.2, 1), (0.78, 1), (1, 0)], leap(i, REACT)), bounce(leap(i, REACT), 0.2, 0.78, 3, 0.1)))
+          yaw_at=lambda i: round_to_you(leap(i, REACT)), hold_at=lambda i: on_seat(SIT, along([(0, 0), (0.14, 0.24), (0.28, 0), (1, 0)], leap(i, REACT))))
+animation("cheer", REACT, cheering,
+          lambda i: opening(along([(0, WINGS), (0.2, 0.8), (0.78, 0.8), (1, WINGS)], leap(i, REACT)) + 0.14 * bounce(leap(i, REACT), 0.2, 0.78, 3, 0.07) / 0.07),
+          yaw_at=lambda i: round_to_you(leap(i, REACT), 55), jaw_at=lambda i: 20 * along([(0, 0), (0.2, 1), (0.78, 1), (1, 0)], leap(i, REACT)), shut=lambda i: 0.22 < leap(i, REACT) < 0.76,
+          hold_at=lambda i: nudged(on_seat(SIT + 18 * along([(0, 0), (0.2, 1), (0.78, 1), (1, 0)], leap(i, REACT)), bounce(leap(i, REACT), 0.2, 0.78, 3, 0.07) - 0.06 * along([(0, 0), (0.2, 1), (0.78, 1), (1, 0)], leap(i, REACT))), 0.2 * along([(0, 0), (0.2, 1), (0.78, 1), (1, 0)], leap(i, REACT))))
 
 # ---- Dancing. Every loop is four beats of eight pictures each, with the beat on pictures 0, 8, 16
 # ---- and 24, and starts where the movements into it end. main.gd keeps them in time.
@@ -1608,7 +1669,7 @@ def leaning(p):
     rub = math.sin(p * math.tau * 2)
     world = dict(legs(0.01, -0.035, 0)[0])
     for name, share, up in (("neck1", 0.25, -10), ("neck2", 0.6, -18), ("head", 1.0, -6)):
-        world[name] = rot("Z", (14 + 8 * rub) * share) @ rot("Y", 24 * rub * share) @ rot("X", up + 5 * abs(rub))
+        world[name] = rot("Z", (10 + 8 * rub) * share) @ rot("Y", 28 * rub * share) @ rot("X", up + 9 * abs(rub))
     for j, name in enumerate(("tail1", "tail2", "tail3")):
         world[name] = rot("X", math.sin(p * math.tau * 4 - j * 0.7) * (5 + j * 8)) @ rot("Z", math.sin(p * math.tau * 2 - j * 0.8) * (6 + j * 7))
     return posed(world, -0.035)
@@ -1665,7 +1726,8 @@ animation("rollon", N_ROLLON, dropping,
           yaw_at=lambda i: 32 - 7 * ease(at(i, N_ROLLON)), tilt_at=drop_tilt,
           jaw_at=lambda i: 12 * going_over(at(i, N_ROLLON)), shut=lambda i: True)
 animation("roll", N_ROLL, lambda i: on_back(i / N_ROLL, 1.0), lambda i: (lambda side: folding_wing(side, 1.0)),
-          yaw_at=lambda i: 25, tilt_at=lambda i: rolled_by(1.0), jaw_at=lambda i: 12.0, shut=lambda i: True)
+          yaw_at=lambda i: 25 + 10 * math.sin(i / N_ROLL * math.tau), tilt_at=lambda i: (rolled_by(1.0)[0] + 18 * math.sin(i / N_ROLL * math.tau), rolled_by(1.0)[1]),
+          jaw_at=lambda i: 16.0, shut=lambda i: 10 <= i < 20)
 
 
 # ---- Pouncing on the pointer: stalk and wiggle, then either spring onto it or overshoot
@@ -1816,14 +1878,134 @@ pounce("fumble", N_FUMBLE, lambda i: 0.32 + 0.68 * i / (N_FUMBLE - 1),
        jaw=[(0, 0), (0.4, 0), (0.46, 16), (0.52, 0), (1, 0)], shut=((0.5, 0.7),), post=dizzy, middle=(0.0, -0.3, -0.25))
 
 
+# ---- Antics: a sneeze, chasing its own tail and toasting a marshmallow. --------
+N_ANTIC, N_TOAST, SITTING = 80, 108, 14
+
+
+def jolt(t, begin, end, count):
+    if not begin < t < end:
+        return 0.0
+    u = (t - begin) / (end - begin)
+    return math.sin(u * math.tau * count) * min(1.0, u * 5, (1 - u) * 5)
+
+
+def shaken(pose, amount):
+    world = dict(pose[0])
+    for name, share in (("neck2", 0.4), ("head", 1.0)):
+        world[name] = rot("Z", 30 * amount * share) @ world[name]
+    return world, pose[1], pose[2]
+
+
+def nose_up(k):
+    pose = braced(0.05 * k, 0.05 * k, -30 * k, -46 * k, -34 * k)
+    world = dict(pose[0])
+    limbs(world, "arm", "L", -70 * k, -40 * k, 30 * k, 4)
+    return world, pose[1], pose[2]
+
+
+ACHOO = braced(-0.05, -0.11, 38, 44, 22)
+
+
+def sneeze_time(i):
+    return i / (N_ANTIC - 1)
+
+
+def sneezing(i):
+    t = sneeze_time(i)
+    pose = through([(0, stand), (0.12, nose_up(0.45)), (0.18, nose_up(0.2)), (0.3, nose_up(0.75)), (0.36, nose_up(0.5)),
+                    (0.5, nose_up(0.75)), (0.55, nose_up(0.8)), (0.6, ACHOO), (0.74, ACHOO), (0.82, stand), (1, stand)], t)
+    pose = shaken(pose, jolt(t, 0.8, 0.97, 4) + 0.3 * jolt(t, 0.4, 0.55, 6) + 0.35 * jolt(t, 0.62, 0.76, 2))
+    world = dict(pose[0])
+    for j, name in enumerate(("tail1", "tail2", "tail3")):  # up in the air as he skids
+        world[name] = rot("X", held_between(t, 0.57, 0.62, 0.72, 0.84) * (18 + j * 16)) @ world[name]
+    return world, pose[1], pose[2]
+
+
+def sneeze_hold(i):
+    middle = (0.0, -0.1, -0.25)
+    t = sneeze_time(i)
+    return (along([(0, 0), (0.55, 0), (0.62, 16), (0.74, 6), (0.82, 0), (1, 0)], t), middle,
+            Vector(middle) + Vector((0, 0.09 * held_between(t, 0.54, 0.6, 0.76, 0.86), along([(0, 0), (0.55, 0), (0.62, 0.08), (0.72, 0), (1, 0)], t))))
+
+
+animation("sneeze", N_ANTIC, sneezing, lambda i: standing(2 * math.sin(sneeze_time(i) * math.tau * 3) + 18 * held_between(sneeze_time(i), 0.08, 0.5, 0.56, 0.6) + 16 * held_between(sneeze_time(i), 0.56, 0.61, 0.72, 0.84)),
+          yaw_at=lambda i: along([(0, 0), (0.76, 0), (0.86, 28), (1, 0)], sneeze_time(i)),
+          jaw_at=lambda i: along([(0, 0), (0.12, 8), (0.18, 2), (0.3, 12), (0.36, 4), (0.52, 18), (0.57, 0), (0.6, 26), (0.74, 20), (0.8, 0), (1, 0)], sneeze_time(i)),
+          shut=lambda i: 0.5 < sneeze_time(i) < 0.8, hold_at=sneeze_hold)
+
+
+def curled_round(pose, k):
+    """Head and tail brought round towards each other."""
+    world = dict(pose[0])
+    for name, turn in (("neck1", 42), ("neck2", 98), ("head", 140), ("tail1", -46), ("tail2", -104), ("tail3", -165)):
+        world[name] = rot("Z", turn * k) @ world[name]
+    return world, pose[1], pose[2]
+
+
+def dizzy_pose(i):
+    t = i / (N_ANTIC - 1)
+    if t < 0.55:
+        k = along([(0, 0), (0.08, 0.7), (0.55, 0.9)], t)
+        if t <= 0.08:
+            return curled_round(stand, k)
+        turns = along([(0, 0), (0.08, 0), (0.55, 3.0), (1, 3.0)], t)
+        return curled_round(blend(stand, walk((turns * 3.0) % 1.0), min(1.0, k * 1.5)), k)
+    wobble = jolt(t, 0.56, 0.74, 2.5)
+    swayed = shaken(legs(0.03 * wobble, -0.03, 6), 1.3 * wobble)
+    flop = shaken(lying(0.9), 0.8 * jolt(t, 0.79, 0.9, 1.5))
+    return through([(0.55, curled_round(stand, 0.9)), (0.61, swayed), (0.72, swayed), (0.765, flop), (0.9, flop), (1, stand)], t)
+
+
+def dizzy_hold(i):
+    t = i / (N_ANTIC - 1)
+    return 0.0, (0, 0, 0), (0.05 * jolt(t, 0.56, 0.74, 2.5), along([(0, 0), (0.72, 0), (0.8, 0.17), (0.9, 0.17), (1, 0)], t), 0)
+
+
+animation("dizzy", N_ANTIC, dizzy_pose, lambda i: (lambda side: folding_wing(side, 0.38 * held_between(i / (N_ANTIC - 1), 0.04, 0.14, 0.86, 0.97))),
+          tilt_at=lambda i: (-13 * held_between(i / (N_ANTIC - 1), 0.08, 0.2, 0.5, 0.58) + 14 * jolt(i / (N_ANTIC - 1), 0.56, 0.74, 2), 0.0),
+          yaw_at=lambda i: along([(0, 0), (0.08, 0), (0.55, 1080), (1, 1080)], i / (N_ANTIC - 1)),
+          jaw_at=lambda i: along([(0, 0), (0.6, 0), (0.66, 12), (0.78, 4), (1, 0)], i / (N_ANTIC - 1)),
+          shut=lambda i: 0.78 < i / (N_ANTIC - 1) < 0.9, hold_at=dizzy_hold)
+
+
+# Toasting: sits, holds a stick in the near paw (the app draws it), and gets up again.
+def seated_share(i):
+    return ease(min(1.0, min(i, N_TOAST - 1 - i) / SITTING))
+
+
+def toast_time(i):
+    return min(1.0, max(0.0, (i - SITTING) / 80))
+
+
+def toasting(look, nod, up=-52):
+    world = dict(sit(look, nod, 0)[0])
+    limbs(world, "arm", "L", up, up * 0.55, up * 0.4, 12)
+    return posed(world)
+
+
+def toast_pose(i):
+    keys = [(0, (0, 4)), (0.14, (0, 6)), (0.22, (55, -14)), (0.34, (60, -16)), (0.38, (4, -44, -74)), (0.44, (0, -36, -74)), (0.5, (0, -20)),
+            (0.56, (0, 22)), (0.64, (0, 2, -52)), (0.74, (0, 26, -128)), (0.84, (10, -4, -64)), (1, (0, 4))]
+    t = toast_time(i)
+    pose = through([(k, toasting(*v)) for k, v in keys], t)
+    return blend(stand, shaken(pose, 0.35 * jolt(t, 0.86, 0.96, 3)), seated_share(i))
+
+
+animation("toast", N_TOAST, toast_pose, lambda i: standing(SIT * seated_share(i)),
+          yaw_at=lambda i: seated_share(i) * along([(0, 0), (0.18, 0), (0.25, 34), (0.4, 34), (0.46, 0), (1, 0)], toast_time(i)),
+          jaw_at=lambda i: along([(0, 0), (0.06, 0), (0.08, 10), (0.16, 10), (0.18, 0), (0.48, 0), (0.52, 20), (0.6, 20), (0.63, 0),
+                                  (0.72, 0), (0.75, 24), (0.79, 0), (0.82, 14), (0.845, 0), (0.87, 14), (0.895, 0), (1, 0)], toast_time(i)),
+          shut=lambda i: 0.8 < toast_time(i) < 0.95, hold_at=lambda i: seat_from(seated_share(i)))
+
+
 # ---- Curling up to sleep: the posed dragon is bent round into a ring. ----------
-CURVE = 3.5  # radians of bend per unit of length when fully curled
+CURVE = 2.7  # radians of bend per unit of length when fully curled
 MIDDLE = -0.22  # the point along the body that the bend is measured from
-LEVEL, TILTED = 0.14, 0.75  # the camera looks down more as the coil forms
+LEVEL, TILTED = 0.14, 0.5  # the camera looks down more as the coil forms
 
 
 HEAD_FROM = -0.52  # ahead of this the dragon is head, which stays rigid
-HEAD_TURN = 62
+HEAD_TURN = 100
 TAIL_FROM = 0.45
 
 
@@ -1900,7 +2082,7 @@ def curled(progress, breath=0.0):
     # Lower the head until the chin rests just off the floor, on a paw.
     chin = min(v.z for v in points if v.y < -0.62)
     ground = min(v.z for v in points)
-    head_drop = (chin - ground - 0.05) * rest
+    head_drop = (chin - ground - 0.13) * rest * (1 - 0.35 * max(0.0, breath))
     ribs = []  # how much each point rises and falls with the breath
     for obj, mesh in pieces:
         ribs.append([ease((0.42 - abs(v.co.y + 0.08)) / 0.25) for v in mesh.vertices])
@@ -1911,7 +2093,7 @@ def curled(progress, breath=0.0):
     # Turn the face a little to the side, centre the coil and stand it on the floor.
     whole = next(mesh for obj, mesh in pieces if obj == trunk)
     centre = sum((v.co for v in whole.vertices), Vector()) / len(whole.vertices)
-    turn = rot("Z", -14 * curl)
+    turn = rot("Z", -32 * curl)
     move = Vector((-centre.x, 0.02 - centre.y, 0)) * curl
     tilt = LEVEL + (TILTED - LEVEL) * curl
 
@@ -1926,7 +2108,7 @@ def curled(progress, breath=0.0):
             vertex.co = place(vertex.co) + Vector((0, 0, lift))
     for (obj, mesh), moved in zip(pieces, ribs):
         for vertex, much in zip(mesh.vertices, moved):
-            vertex.co.z += (vertex.co.z - FLOOR) * 0.04 * breath * much
+            vertex.co.z += (vertex.co.z - FLOOR) * 0.16 * breath * much
         copy = bpy.data.objects.new("curled", mesh)
         scene.collection.objects.link(copy)
         if obj in parts:

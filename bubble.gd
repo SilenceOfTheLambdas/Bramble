@@ -11,7 +11,7 @@ const LINE := 19.0
 const TAIL := 20.0
 const FONT_SIZE := 14
 ## Bramble's own colours: the olive brown of his wings and the cream of his belly.
-const EDGE := Color("5f5428")
+const EDGE := Color("8c5634")
 const CREAM := Color("e6e3bf")
 const INK := Color("302a16")
 ## 0 is shut, 1 part open and 2 wide open.

@@ -156,6 +156,9 @@ const POTTER_SECONDS := 7.0
 
 ## Movements that play once, in seconds. Each joins two poses, so the pictures
 ## never jump: standing, mid-walk, mid-flight and curled up.
+const ANTICS := ["sneeze", "dizzy", "toast"]
+## How far a sneeze shoves him backwards, in the units of a rendered picture.
+const RECOIL := 110.0
 const MOVES := {
 	"setoff": 0.5, "halt": 0.5, "halthalf": 0.5,
 	"takeoff": 0.75, "land": 0.8,
@@ -167,6 +170,7 @@ const MOVES := {
 	"cue": 0.8, "bopdown": 1.1, "spinup": 0.6, "cowon": 0.5,
 	"peton": 0.4, "rollon": 0.9,
 	"stalk": 2.8, "spring": 1.7, "fumble": 2.4,
+	"sneeze": 5.0, "dizzy": 5.0, "toast": 6.75,
 }
 
 ## How many seconds each activity lasts (shortest, longest).
@@ -181,6 +185,9 @@ const DURATIONS := {
 	"fetch": Vector2(0, 0),
 	"guard": Vector2(0, 0),
 	"hunt": Vector2(0, 0),
+	"sneeze": Vector2(0, 0),
+	"dizzy": Vector2(0, 0),
+	"toast": Vector2(0, 0),
 	"nest": Vector2(0, 0),
 	"steal": Vector2(0, 0),
 	"visit": Vector2(0, 0),
@@ -195,9 +202,9 @@ const DURATIONS := {
 
 ## What Bramble likes to do after walking or idling, for each level of chaos.
 const HABITS := [
-	{"walk": {"idle": 82, "fly": 13, "visit": 5, "perch": 12}, "idle": {"walk": 60, "bed": 32, "fly": 8, "perch": 14}},
-	{"walk": {"idle": 52, "fly": 25, "fire": 15, "visit": 8, "perch": 10}, "idle": {"walk": 35, "bed": 17, "fly": 18, "fire": 15, "fetch": 15, "perch": 12}},
-	{"walk": {"idle": 20, "fly": 30, "fire": 30, "steal": 10, "visit": 10, "perch": 8}, "idle": {"walk": 15, "bed": 5, "fly": 20, "fire": 25, "fetch": 20, "steal": 15, "perch": 8}},
+	{"walk": {"idle": 82, "fly": 13, "visit": 5, "perch": 12}, "idle": {"sneeze": 3, "dizzy": 3, "toast": 3, "walk": 60, "bed": 32, "fly": 8, "perch": 14}},
+	{"walk": {"idle": 52, "fly": 25, "fire": 15, "visit": 8, "perch": 10}, "idle": {"sneeze": 5, "dizzy": 5, "toast": 5, "walk": 35, "bed": 17, "fly": 18, "fire": 15, "fetch": 15, "perch": 12}},
+	{"walk": {"idle": 20, "fly": 30, "fire": 30, "steal": 10, "visit": 10, "perch": 8}, "idle": {"sneeze": 7, "dizzy": 7, "toast": 7, "walk": 15, "bed": 5, "fly": 20, "fire": 25, "fetch": 20, "steal": 15, "perch": 8}},
 ]
 ## How long the quiet activities last, against DURATIONS.
 const PATIENCE := [1.6, 1.0, 0.5]
@@ -222,6 +229,7 @@ var _hulls := {}
 var _mouths := {}
 var _sprite := Sprite2D.new()
 var _flames := preload("res://flames.gd").new()
+var _antics := preload("res://antics.gd").new()
 const Scorch := preload("res://scorch.gd")
 var _scorches: Array[Window] = []
 var _snores: Array[Label] = []
@@ -363,6 +371,7 @@ func _ready() -> void:
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	add_child(_sprite)
 	add_child(_flames)
+	add_child(_antics)
 	_loot_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_child(_loot_sprite)
 	_add_snores()
@@ -584,6 +593,8 @@ func _process(delta: float) -> void:
 	_move(delta)
 	if _clip == "fire":
 		_breathe_fire(delta)
+	elif _clip == "sneeze":
+		_sneeze_fire(delta)
 	elif _blow >= 0.0:
 		_breathe_in_flight(delta)
 	elif _huffing:  # a puff of smoke, for too much fuss
@@ -892,6 +903,13 @@ func _breathe_fire(delta: float) -> void:
 			_flames.smoke(from, heading)
 
 
+## The sneeze comes out as a burst of flame.
+func _sneeze_fire(delta: float) -> void:
+	var mouth := _mouth()
+	var strength := smoothstep(0.59, 0.61, _progress) * smoothstep(0.75, 0.7, _progress)
+	_flames.advance(delta, mouth[0] / _ratio, mouth[1], strength)
+
+
 ## Fire from the air, aimed at the pointer.
 func _breathe_in_flight(delta: float) -> void:
 	var mouth := _mouth()
@@ -1117,6 +1135,8 @@ func _leave_standing() -> void:
 			_begin("cue")
 		"fire", "blast":
 			_begin("fire")
+		"sneeze", "dizzy", "toast":
+			_begin(_state)
 		"fetch", "leave", "steal", "visit", "perch", "hunt":
 			_begin("takeoff")
 		"drop":
@@ -1282,6 +1302,9 @@ func _move(delta: float) -> void:
 	var speed := 0.0
 	var heading := float(_direction)
 	match _clip:
+		"sneeze":  # shoved back, fast and then slowing
+			var u := clampf(inverse_lerp(0.58, 0.72, _progress), 0.0, 1.0)
+			speed = -RECOIL * NORMAL_SCALE * _menu.size_factor * 6.0 * u * (1.0 - u) / (0.14 * MOVES["sneeze"])
 		"walk":
 			speed = _walk_speed * _pace
 		"setoff":
@@ -2105,7 +2128,7 @@ func _pick_next(weights: Dictionary) -> String:
 	var possible := {}
 	var total := 0.0
 	for activity: String in weights:
-		if activity == "fire" and not _has_room_for_fire():
+		if activity in ["fire", "sneeze", "toast"] and not _has_room_for_fire():
 			continue
 		if activity == "fetch" and (_hoard.is_full() or not _free_edges()):
 			continue
@@ -2276,12 +2299,17 @@ func _show() -> void:
 		_loot_sprite.rotation = sin(_time * 6.0) * 0.2
 
 	var dizzy := animation == "fumble" and _pounce_time(animation, _progress) > 0.75 and _pounce_time(animation, _progress) < 0.9
-	_stars.visible = (animation == "dazed" and _progress > 0.05 and _progress < 0.34) or dizzy
+	_stars.visible = (animation == "dazed" and _progress > 0.05 and _progress < 0.34) or dizzy or (animation == "dizzy" and _progress > 0.62 and _progress < 0.92)
 	if _stars.visible:
 		var crown: Vector2 = _mouths[animation][picked[1]][2]
 		_stars.position = Vector2((_size.x - crown.x if mirrored else crown.x) + _margin, crown.y - 2.0)
 		if dizzy:
 			_stars.position += _pounce_shift(mirrored)
+
+	if animation in ANTICS:
+		_antics.show_antic(animation, _progress, _mouths[animation][picked[1]], mirrored, _size.x, _margin, NORMAL_SCALE * _menu.size_factor)
+	else:
+		_antics.show_antic()
 
 	_hearts.visible = _stroked
 	if _stroked:
@@ -2340,7 +2368,7 @@ func _set_shape(animation: String, mirrored: bool) -> void:
 			var at := Vector2(_size.x - spot[0].x if mirrored else spot[0].x, spot[0].y + 5.0)
 			for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
 				points.append(at + corner * _hoard.PIECE * 0.7)
-	if animation == "fire":
+	if animation in ["fire", "sneeze", "toast"]:  # room in front for flames and the stick
 		for corner: Vector2 in [Vector2(-_margin, 0), Vector2(-_margin, _size.y), Vector2(_size.x * 0.3, _size.y)]:
 			points.append(Vector2(_size.x - corner.x if mirrored else corner.x, corner.y))
 	if _stroked:  # room for the hearts

@@ -8,6 +8,8 @@ What changed in each release of Bramble.
 
 - Remarks on commits, merges and reverts, in any editor.
 - `tell.cmd` for scripts and build tools, and an optional PowerShell add-on for failed and long commands.
+- Three new antics: a fiery sneeze, chasing his own tail and toasting a marshmallow.
+- Burnt orange wings, and smoother animations throughout.
 - Touch his treasure and he chases your pointer and sets it alight. Your pointer is never moved or blocked.
 - Drag his treasure along the bottom of the screen, out of the way of what is behind it.
 - Mark the last program as a game or not, and a remark when a game is closed within three minutes.
