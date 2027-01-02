@@ -29,6 +29,9 @@ const HOLIDAYS := {"01-01": "newyear", "02-14": "valentine", "10-31": "halloween
 ## Seconds between looks at the clock, and before the first one.
 const LOOK_EVERY := 30.0
 const FIRST_LOOK := 20.0
+## What he says while making off with your pointer. Each belongs to its moment, so these are
+## never held back by the spacing of answers.
+const ALWAYS := ["chase", "yoink", "aww"]
 ## A remark not made within this many seconds is forgotten.
 const FRESH := 60.0
 ## Things you have just done or been waiting for are worth a sooner remark.
@@ -377,6 +380,33 @@ const LINES := {
 		"Your brain has more tabs than your browser.",
 		"All that's missing is a sandwich.",
 	],
+	"chase": [
+		"I'm gonna get ya!",
+		"Come here, little arrow!",
+		"That pointer looks tasty.",
+		"Don't move. Or do. More fun.",
+		"Mine in three, two...",
+		"Here, clicky clicky.",
+		"You weren't using that, were you?",
+	],
+	"yoink": [
+		"Yoink!",
+		"Got it!",
+		"Mine now!",
+		"Ha! Finders keepers.",
+		"Yoinky sploinky!",
+		"Nom. Pointer.",
+		"This is my arrow now.",
+	],
+	"aww": [
+		"Awww.",
+		":(",
+		"Aww, so close.",
+		"It got away.",
+		"Rude. I almost had it.",
+		"Fine. Keep your arrow.",
+		"Hmph. Next time.",
+	],
 	"mutter": [
 		"Is a pixel a kind of treasure?",
 		"I could nap. I could also nap.",
@@ -625,10 +655,13 @@ func take() -> String:
 
 ## An answer to something you have just done to him, or "" if it is too soon for one.
 func quip(moment: String, level: int) -> String:
-	if level == 0 or _now - _said_at.get(moment, -1e9) < QUIP_GAPS[level] * 3.0:
+	if level == 0:
 		return ""
-	if moment not in QUIP_NOW and _now - _quipped_at < QUIP_GAPS[level]:
-		return ""
+	if moment not in ALWAYS:
+		if _now - _said_at.get(moment, -1e9) < QUIP_GAPS[level] * 3.0:
+			return ""
+		if moment not in QUIP_NOW and _now - _quipped_at < QUIP_GAPS[level]:
+			return ""
 	_quipped_at = _now
 	_said_at[moment] = _now
 	return _draw_line(moment)

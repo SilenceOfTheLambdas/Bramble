@@ -11,6 +11,7 @@ What changed in each release of Bramble.
 - He mutters to himself now and then, and counts the day's commits and failures.
 - With **Comment on what I do** on, he remarks on a low battery, the charger going in, a hard-working processor and a nearly full disk.
 - With **Comment on what I do** on, he talks about the game you are playing, by name. With a video on as well he takes turns watching each, and with music too he dances in between.
+- He calls out when he goes after your pointer, crows when he gets it and sulks when he does not: the `chase`, `yoink` and `aww` moments.
 - **Add my own lines** in the menu: a file of things for him to say.
 - Greetings for mornings, lunch, Friday afternoons, weekends and a few holidays.
 - More lines, so that he repeats himself less.

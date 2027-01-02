@@ -2,7 +2,7 @@ extends "res://tests/case.gd"
 ## Remarks: when he makes them, and what stops him.
 
 const CASES := ["left", "right", "walking", "clicked", "hotkey", "switched_off", "picked_up", "full", "told_pass", "told_fail",
-	"moments", "gaps", "silent", "petted", "woken", "thrown", "treasure", "sent", "sent_asleep", "missed", "quip_gaps", "clock", "greets", "while_watching", "while_dancing", "while_held", "while_hoard", "asleep", "twice", "mutters", "counts", "own_lines", "pc", "lines"]
+	"moments", "gaps", "silent", "petted", "woken", "thrown", "treasure", "sent", "sent_asleep", "missed", "quip_gaps", "clock", "greets", "while_watching", "while_dancing", "while_held", "while_hoard", "asleep", "twice", "mutters", "counts", "own_lines", "pc", "yoink", "shaken_off", "got_away", "lines"]
 
 
 func set_up() -> void:
@@ -216,6 +216,23 @@ func run() -> void:
 				chatter.pending = ""
 				pet.hotkey._hear_of_window(PackedStringArray(["pc", what]))
 				check(chatter.pending == "pc_" + what, "hears of %s" % what)
+		"yoink", "shaken_off", "got_away":
+			pet.menu.chaos = 2
+			spot = Vector2(area().position) + Vector2(800, 900)
+			await process_frame
+			chatter._quipped_at = chatter._now  # straight after another answer
+			pet.start("steal")
+			check(await until(func() -> bool: return _says("chase"), 2.0), "says it is coming")
+			if case == "got_away":
+				pet.stealing.time_left = 0.2
+				check(await until(func() -> bool: return _says("aww"), 10.0), "sorry to have missed")
+				return
+			check(await until(func() -> bool: return pet.stealing.has_pointer, 14.0), "takes it")
+			check(await until(func() -> bool: return _says("yoink"), 1.0), "crows about it")
+			if case == "shaken_off":
+				pointing = func() -> Vector2: return pet.fake + Vector2(30 if int(clock * 20) % 2 else -30, 0)
+				check(await until(func() -> bool: return _says("aww"), 2.0), "sorry to lose it")
+				pointing = Callable()
 		"lines":
 			for moment: String in chatter.LINES:
 				var said := {}
@@ -223,6 +240,11 @@ func run() -> void:
 					chatter.pending = moment
 					said[chatter.take()] = true
 				check(said.size() == chatter.LINES[moment].size(), "%s: every line is used before one comes again" % moment)
+
+
+## Whether the bubble holds one of the lines for this moment.
+func _says(moment: String) -> bool:
+	return " ".join(pet.bubble._lines) in pet.chatter.LINES[moment]
 
 
 func _check_moments(chatter: Node) -> void:

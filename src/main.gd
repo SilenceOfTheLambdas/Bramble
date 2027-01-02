@@ -411,6 +411,8 @@ func start(wanted: String) -> void:
 		stealing.time_left = stealing.CHASE_SECONDS
 		stealing.rest = stealing.STEAL_REST
 		hotkey.watch(wanted == "steal" or menu.visible)
+		if wanted == "steal":
+			talking.quip("chase")
 	if wanted == "perch" and not perching.choose():
 		wanted = "fly"
 	elif wanted != "perch" and not perching.is_on:

@@ -30,10 +30,13 @@ func swoop(delta: float) -> float:
 		_struggle = maxf(_struggle - 400.0 * delta, 0.0) + Vector2(pointer - pointer_put).length()
 		var room: float = (pet.x - area.position.x) if pet.direction < 0 else (area.end.x - pet.look.size.x - pet.x)
 		if time_left <= 0.0 or _struggle > SHAKE or pet.hotkey.busy or pet.menu.visible or room < 20.0:
+			if _struggle > SHAKE:
+				pet.talking.quip("aww")
 			pet.start("fly")
 		return KEEP_SPEED
 
 	if time_left <= 0.0 or pet.menu.visible or not area.has_point(pointer):
+		pet.talking.quip("aww")  # it got away
 		pet.start("fly")
 		return pet.movement.fly_speed()
 	var mouth: Vector2 = pet.look.mouth_on_screen()
@@ -47,6 +50,7 @@ func swoop(delta: float) -> float:
 		pointer_put = pointer
 		pet.movement.cruise_altitude = minf(pet.altitude + 70.0, area.size.y - pet.look.size.y)
 		pet.voice.play("chirp")
+		pet.talking.quip("yoink")
 		return KEEP_SPEED
 	var ahead: float = (pointer.x - mouth.x) * pet.direction
 	# Turning puts the mouth at the other end, so only turn for a pointer beyond that.
