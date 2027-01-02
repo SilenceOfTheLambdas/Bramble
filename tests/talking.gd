@@ -1,0 +1,96 @@
+extends "res://tests/case.gd"
+## Remarks: when he makes them, and what stops him.
+
+const CASES := ["left", "right", "walking", "clicked", "hotkey", "switched_off", "picked_up", "full", "told_pass", "told_fail",
+	"moments", "gaps", "lines"]
+
+
+func set_up() -> void:
+	super()
+	pet._menu.chatter = true
+	pet._chatter._hour = func() -> int: return 14
+
+
+func run() -> void:
+	keep_calm()
+	var chatter: Node = pet._chatter
+	stand(900.0, 1 if case == "right" else -1)
+	if case == "walking":
+		walk(900.0)
+	match case:
+		"left", "right", "walking":
+			chatter.notice("game")
+			check(await until(func() -> bool: return pet._bubble.visible, 6.0), "says something")
+			check(await until(func() -> bool: return pet._bubble.mouth == 2, 3.0), "moves his mouth")
+			check(await until(func() -> bool: return not pet._bubble.visible, 12.0), "and stops")
+		"clicked", "hotkey", "switched_off", "picked_up":
+			chatter.notice("back")
+			check(await until(func() -> bool: return pet._bubble.visible, 6.0), "says something")
+			await wait(0.5)
+			match case:
+				"clicked": click()
+				"hotkey": pet._on_hotkey()
+				"picked_up": pet._pick_up()
+				"switched_off":
+					pet._menu.chatter = false
+					pet._on_menu_changed()
+			await wait(0.4)
+			check(not pet._bubble.visible, "is cut short")
+		"full":
+			chatter.fills = true
+			chatter.middle = area().get_center()
+			chatter.notice("game")
+			await wait(2.0)
+			check(not pet._bubble.visible, "keeps quiet over something full screen")
+			chatter.fills = false
+			check(await until(func() -> bool: return pet._bubble.visible, 3.0), "and speaks after it")
+		"told_pass", "told_fail":  # a word left for him by tell.cmd
+			var word := case.trim_prefix("told_")
+			FileAccess.open(pet._events.folder.path_join("a.txt"), FileAccess.WRITE).store_string(word)
+			check(await until(func() -> bool: return pet._bubble.visible, 8.0), "remarks on it")
+			check(pet._hoard.pieces.size() == (1 if word == "pass" else 0), "a pass earns a coin")
+			check(DirAccess.get_files_at(pet._events.folder).is_empty(), "the word is removed")
+		"moments":
+			_check_moments(chatter)
+		"gaps":
+			chatter.pending = "hop"
+			for chaos: int in 3:
+				var gap: float = [1800.0, 600.0, 300.0][chaos]
+				chatter._spoke_at = chatter._now - gap + 5.0
+				check(not chatter.is_due(chaos), "chaos %d: too soon" % chaos)
+				chatter._spoke_at = chatter._now - gap - 5.0
+				check(chatter.is_due(chaos), "chaos %d: due" % chaos)
+			chatter.pending = ""
+		"lines":
+			for moment: String in chatter.LINES:
+				var said := {}
+				for i: int in chatter.LINES[moment].size():
+					chatter.pending = moment
+					said[chatter.take()] = true
+				check(said.size() == chatter.LINES[moment].size(), "%s: every line is used before one comes again" % moment)
+
+
+func _check_moments(chatter: Node) -> void:
+	var noticed := func(seconds: float, idle: int, program: int, game := false) -> String:
+		chatter._now += seconds
+		chatter.heard(idle, program, game, false, Vector2i.ZERO)
+		var moment: String = chatter.pending
+		chatter.pending = ""
+		return moment
+	noticed.call(1.0, 0, 5)
+	check(noticed.call(1.0, 0, 7, true) == "game", "a game starts")
+	noticed.call(1.0, 0, 5)
+	check(noticed.call(1.0, 0, 7, true) == "", "the same game again is not news")
+	noticed.call(1.0, 700, 5)
+	check(noticed.call(1.0, 0, 5) == "back", "you come back")
+	var breaks := 0
+	for i in 1500:
+		if noticed.call(5.0, 0, 5) == "break":
+			breaks += 1
+	check(breaks == 1, "one reminder in two hours, not %d" % breaks)
+	var hopped := false
+	for i in 12:
+		hopped = noticed.call(1.0, 0, 20 + i % 3) == "hop" or hopped
+	check(hopped, "hopping between windows")
+	chatter._hour = func() -> int: return 2
+	check(noticed.call(1.0, 0, 5) == "late", "it is late")

@@ -613,6 +613,7 @@ func _scorch(spot: Vector2) -> void:
 	if _scorches.size() >= MOST_SCORCHES:
 		_scorches.pop_front().queue_free()
 	var mark := Scorch.new()
+	mark.pointer = _pointer
 	mark.place(at, _ratio / 1.28)
 	mark.tree_exiting.connect(func() -> void: _scorches.erase(mark))
 	_scorches.append(mark)
@@ -889,7 +890,7 @@ func _breathe_fire(delta: float) -> void:
 	var from := mouth[0] / _ratio
 	var heading := mouth[1]
 	if _state == "blast":  # aim at the cursor, as far as the neck allows
-		var cursor := Vector2(DisplayServer.mouse_get_position() - get_window().position)
+		var cursor := Vector2(_pointer() - get_window().position)
 		heading = heading.rotated(clampf(heading.angle_to(cursor - mouth[0]), -0.7, 0.7))
 		if heading.y > 0.5:  # any steeper and the flames would go through the floor
 			heading = Vector2(signf(heading.x) * sqrt(0.75), 0.5)
@@ -2406,7 +2407,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_pressed = event.pressed
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_RIGHT and _state != "held":
-			_open_menu(DisplayServer.mouse_get_position())
+			_open_menu(_pointer())
 
 
 func _click() -> void:
