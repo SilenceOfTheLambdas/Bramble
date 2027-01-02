@@ -6,7 +6,7 @@ const CASES := ["left", "right", "under", "low", "edge", "top", "asleep", "shake
 
 func run() -> void:
 	keep_calm()
-	pet._menu.chaos = 2
+	pet.menu.chaos = 2
 	stand(1200.0)
 	var at := area().position
 	spot = Vector2(at) + {"left": Vector2(500, 900), "right": Vector2(2000, 500), "under": Vector2(1290, 1150), "low": Vector2(700, 1375),
@@ -17,15 +17,15 @@ func run() -> void:
 	if case == "dodging":
 		pointing = func() -> Vector2: return Vector2(at) + Vector2(1200 + 700 * sin(clock * 2.2), 800 + 300 * cos(clock * 1.7))
 	await process_frame
-	pet._start("steal")
+	pet.start("steal")
 	if case == "button":
 		pointing = func() -> Vector2:
-			pet._hotkey.busy = true
+			pet.hotkey.busy = true
 			return spot
 		await wait(17.0)
-		check(pet.puts == 0 and pet._state != "steal", "never takes it while a button is held")
+		check(pet.puts == 0 and pet.state != "steal", "never takes it while a button is held")
 		return
-	var took := await until(func() -> bool: return pet._has_pointer, 14.0)
+	var took := await until(func() -> bool: return pet.stealing.has_pointer, 14.0)
 	if case == "dodging":
 		pointing = Callable()
 		return
@@ -39,15 +39,15 @@ func run() -> void:
 	match case:
 		"shaken":
 			pointing = func() -> Vector2: return pet.fake + Vector2(30 if int(clock * 20) % 2 else -30, 0)
-			await until(func() -> bool: return not pet._has_pointer, 2.0)
+			await until(func() -> bool: return not pet.stealing.has_pointer, 2.0)
 			pointing = Callable()
 			check(clock - began < 1.5, "lets go when shaken")
-		"hotkey": pet._on_hotkey()
+		"hotkey": pet.leaving.toggle()
 		"calmed":
-			pet._menu.chaos = 0
+			pet.menu.chaos = 0
 			pet._on_menu_changed()
 	spot = pet.fake
-	check(await until(func() -> bool: return not pet._has_pointer, 2.5), "gives it back")
+	check(await until(func() -> bool: return not pet.stealing.has_pointer, 2.5), "gives it back")
 	var puts: int = pet.puts
 	check(pet.fake.distance_to(from) < 600.0, "does not take it far")
 	spot = pet.fake

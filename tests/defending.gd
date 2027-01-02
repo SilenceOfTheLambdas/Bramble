@@ -17,30 +17,30 @@ func run() -> void:
 		"asleep": sleep(900.0)
 		"walking": walk(900.0, 1)
 		"moving": pointing = func() -> Vector2: return spot + Vector2(sin(clock * 1.5) * 150.0, sin(clock * 2.3) * 60.0)
-		"escape": pointing = func() -> Vector2: return Vector2(area().end.x - 50 if pet._x < area().get_center().x else area().position.x + 50, spot.y)
+		"escape": pointing = func() -> Vector2: return Vector2(area().end.x - 50 if pet.x < area().get_center().x else area().position.x + 50, spot.y)
 		"unreachable": spot.y = area().position.y - 900.0
 		"pile_left": drag_pile(-9000)
-		"full", "menu": pet._hotkey.full = true
+		"full", "menu": pet.hotkey.full = true
 	await wait(0.4)
 	stand_clear()
 	poke_pile()
 	if case == "full":  # he only guards it then
-		check(pet._state == "go", "goes to the pile instead")
+		check(pet.state == "go", "goes to the pile instead")
 		check(await until_clip("fire", 30.0), "breathes fire beside it")
-		check(pet._burn == null, "leaves the pointer alone")
+		check(pet.defending.burn == null, "leaves the pointer alone")
 		return
 	if case == "full_midway":
 		await wait(1.2)
 		pointing = func() -> Vector2:
-			pet._hotkey.full = true
+			pet.hotkey.full = true
 			return spot
 		await wait(6.0)
-		check(pet._burn == null and pet._state != "hunt", "gives up")
+		check(pet.defending.burn == null and pet.state != "hunt", "gives up")
 		return
-	var lit := await until(func() -> bool: return pet._burn != null, 16.0)
+	var lit := await until(func() -> bool: return pet.defending.burn != null, 16.0)
 	if case in ["escape", "unreachable"]:
 		check(not lit, "does not catch it")
-		check(pet._state != "hunt", "gives up in the end")
+		check(pet.state != "hunt", "gives up in the end")
 		return
 	if case == "menu":
 		return
@@ -49,18 +49,18 @@ func run() -> void:
 	match case:
 		"shaken":
 			pointing = func() -> Vector2: return spot + Vector2(sin(clock * 40.0) * 60.0, 0)
-			check(await until(func() -> bool: return pet._burn == null, 2.5), "can be shaken out")
+			check(await until(func() -> bool: return pet.defending.burn == null, 2.5), "can be shaken out")
 		"hotkey":
-			pet._on_hotkey()
+			pet.leaving.toggle()
 			await wait(0.3)
-			check(pet._burn == null, "goes out when he is sent away")
+			check(pet.defending.burn == null, "goes out when he is sent away")
 		"again":
 			poke_pile()
-			check(pet._state != "hunt", "once at a time")
+			check(pet.state != "hunt", "once at a time")
 		_:
-			check(await until(func() -> bool: return pet._burn == null, 9.0), "burns out")
+			check(await until(func() -> bool: return pet.defending.burn == null, 9.0), "burns out")
 
 
 ## The states above may have changed what he was doing while waiting.
 func stand_clear() -> void:
-	pet._state_left = 1e9
+	pet.state_left = 1e9

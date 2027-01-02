@@ -6,28 +6,28 @@ const CASES := ["fetch", "fetch_left", "fetch_moving", "nest", "limits", "rememb
 
 func run() -> void:
 	keep_calm()
-	var pile: Window = pet._hoard
+	var pile: Window = pet.hoard
 	match case:
 		"fetch", "fetch_left", "fetch_moving":
 			fill_pile(3)
 			if case == "fetch_left":
 				drag_pile(-9000)
 			stand(700.0)
-			pet._start("fetch")
-			check(await until(func() -> bool: return pet._loot != "", 40.0), "finds treasure")
+			pet.start("fetch")
+			check(await until(func() -> bool: return pet.errands.loot != "", 40.0), "finds treasure")
 			if case == "fetch_moving":
 				await until(is_on_screen, 15.0)
 				drag_pile(-1200)
 			check(await until(func() -> bool: return pile.pieces.size() == 4, 60.0), "adds it to the pile")
-			var right_spot: float = clampf(pet._beside_hoard(0.0), area().position.x, area().end.x - pet._size.x)
-			check(absf(pet._x - right_spot) < 20.0, "stands beside the pile")
-			check(pet._direction == pile.side(), "faces the pile")
+			var right_spot: float = clampf(pet.errands.beside_hoard(0.0), area().position.x, area().end.x - pet.size.x)
+			check(absf(pet.x - right_spot) < 20.0, "stands beside the pile")
+			check(pet.direction == pile.side(), "faces the pile")
 		"nest":
 			fill_pile(3)
 			stand(pile.position.x - area().position.x - 500.0)
-			pet._start("nest")
+			pet.start("nest")
 			check(await until_clip("coiled", 40.0), "sleeps on it")
-			check(absf(pet._x + pet._size.x / 2.0 - pet._hoard_middle()) < 60.0, "right on top")
+			check(absf(pet.x + pet.size.x / 2.0 - pet.errands.hoard_middle()) < 60.0, "right on top")
 		"limits":
 			fill_pile(7)
 			stand()

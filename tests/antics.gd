@@ -11,20 +11,20 @@ func run() -> void:
 	var how := case.get_slice("_", 1)
 	stand(900.0, 1 if how == "right" else -1)
 	if how == "edge":
-		stand(area().size.x - pet._size.x - 5.0)
-	var before: float = pet._x
-	pet._start(antic)
+		stand(area().size.x - pet.size.x - 5.0)
+	var before: float = pet.x
+	pet.start(antic)
 	check(await until_clip(antic, 6.0), "begins")
 	if how in ["click", "poke", "hotkey"]:
 		await wait(2.0)
 		match how:
 			"click": click()
 			"poke": poke_pile()
-			"hotkey": pet._on_hotkey()
+			"hotkey": pet.leaving.toggle()
 		await wait(8.0)
-		check(pet._clip != antic, "ends")
+		check(pet.clip != antic, "ends")
 		return
 	check(await until_clip("idle", 9.0), "ends")
 	check(is_on_screen(), "is still on the screen")
 	if antic == "sneeze" and how != "edge":
-		check((pet._x - before) * pet._direction < -20.0, "is shoved backwards")
+		check((pet.x - before) * pet.direction < -20.0, "is shoved backwards")

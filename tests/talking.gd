@@ -7,48 +7,48 @@ const CASES := ["left", "right", "walking", "clicked", "hotkey", "switched_off",
 
 func set_up() -> void:
 	super()
-	pet._menu.chatter = true
-	pet._chatter._hour = func() -> int: return 14
+	pet.menu.chatter = true
+	pet.chatter._hour = func() -> int: return 14
 
 
 func run() -> void:
 	keep_calm()
-	var chatter: Node = pet._chatter
+	var chatter: Node = pet.chatter
 	stand(900.0, 1 if case == "right" else -1)
 	if case == "walking":
 		walk(900.0)
 	match case:
 		"left", "right", "walking":
 			chatter.notice("game")
-			check(await until(func() -> bool: return pet._bubble.visible, 6.0), "says something")
-			check(await until(func() -> bool: return pet._bubble.mouth == 2, 3.0), "moves his mouth")
-			check(await until(func() -> bool: return not pet._bubble.visible, 12.0), "and stops")
+			check(await until(func() -> bool: return pet.bubble.visible, 6.0), "says something")
+			check(await until(func() -> bool: return pet.bubble.mouth == 2, 3.0), "moves his mouth")
+			check(await until(func() -> bool: return not pet.bubble.visible, 12.0), "and stops")
 		"clicked", "hotkey", "switched_off", "picked_up":
 			chatter.notice("back")
-			check(await until(func() -> bool: return pet._bubble.visible, 6.0), "says something")
+			check(await until(func() -> bool: return pet.bubble.visible, 6.0), "says something")
 			await wait(0.5)
 			match case:
 				"clicked": click()
-				"hotkey": pet._on_hotkey()
-				"picked_up": pet._pick_up()
+				"hotkey": pet.leaving.toggle()
+				"picked_up": pet.throwing._pick_up()
 				"switched_off":
-					pet._menu.chatter = false
+					pet.menu.chatter = false
 					pet._on_menu_changed()
 			await wait(0.4)
-			check(not pet._bubble.visible, "is cut short")
+			check(not pet.bubble.visible, "is cut short")
 		"full":
 			chatter.fills = true
 			chatter.middle = area().get_center()
 			chatter.notice("game")
 			await wait(2.0)
-			check(not pet._bubble.visible, "keeps quiet over something full screen")
+			check(not pet.bubble.visible, "keeps quiet over something full screen")
 			chatter.fills = false
-			check(await until(func() -> bool: return pet._bubble.visible, 3.0), "and speaks after it")
+			check(await until(func() -> bool: return pet.bubble.visible, 3.0), "and speaks after it")
 		"told_pass", "told_fail":  # a word left for him by tell.cmd
 			var word := case.trim_prefix("told_")
 			FileAccess.open(pet._events.folder.path_join("a.txt"), FileAccess.WRITE).store_string(word)
-			check(await until(func() -> bool: return pet._bubble.visible, 8.0), "remarks on it")
-			check(pet._hoard.pieces.size() == (1 if word == "pass" else 0), "a pass earns a coin")
+			check(await until(func() -> bool: return pet.bubble.visible, 8.0), "remarks on it")
+			check(pet.hoard.pieces.size() == (1 if word == "pass" else 0), "a pass earns a coin")
 			check(DirAccess.get_files_at(pet._events.folder).is_empty(), "the word is removed")
 		"moments":
 			_check_moments(chatter)

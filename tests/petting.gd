@@ -12,7 +12,7 @@ func run() -> void:
 	elif case == "asleep":
 		sleep()
 	elif case == "too_much":
-		pet._menu.chaos = 2
+		pet.menu.chaos = 2
 	await wait(0.3)
 	if case == "passing_by":
 		var from := body() + Vector2(-400, 0)
@@ -24,7 +24,7 @@ func run() -> void:
 	stroking = true
 	if case == "asleep":
 		await wait(3.0)
-		check(pet._hearts.visible and pet._state == "sleep", "has hearts, and sleeps on")
+		check(pet._hearts.visible and pet.state == "sleep", "has hearts, and sleeps on")
 		return
 	check(await until_clip("pet", 6.0), "leans into it")
 	check(pet._hearts.visible, "has hearts")
@@ -43,16 +43,16 @@ func run() -> void:
 			await wait(7.0)
 			check("roll" not in clips, "does not do it again so soon")
 		"too_much":
-			check(await until(func() -> bool: return pet._sulk > 0.0, 16.0), "has enough")
+			check(await until(func() -> bool: return pet.petting._sulk > 0.0, 16.0), "has enough")
 			await wait(4.0)
-			check(pet._state != "pet", "sulks")
+			check(pet.state != "pet", "sulks")
 		"clicked":
 			stroking = false
 			click()
 			check(await until_clip("idle", 6.0), "stops")
 		"hotkey":
 			await until_clip("roll", 10.0)
-			pet._on_hotkey()
+			pet.leaving.toggle()
 			stroking = false
 			check(await until_state("away", 12.0), "goes away")
 		"picked_up":
@@ -62,5 +62,5 @@ func run() -> void:
 			press(true)
 			spot += Vector2(0, -150)
 			await wait(1.0)
-			check(pet._state == "held", "is picked up")
+			check(pet.state == "held", "is picked up")
 			press(false)

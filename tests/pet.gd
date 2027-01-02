@@ -9,11 +9,11 @@ var puts := 0
 
 
 func _init() -> void:
-	_hotkey.free()
-	_hotkey = Helper.new()
+	hotkey.free()
+	hotkey = Helper.new()
 
 
-func _pointer() -> Vector2i:
+func pointer() -> Vector2i:
 	return Vector2i(fake)
 
 

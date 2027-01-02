@@ -54,8 +54,8 @@ func _begin() -> void:
 ## Makes Bramble. A test can change him here before he starts.
 func set_up() -> void:
 	pet = load("res://tests/pet.gd").new()
-	pet._hoard.file = own_file("hoard")
-	pet._menu.file = own_file("settings")
+	pet.hoard.file = own_file("hoard")
+	pet.menu.file = own_file("settings")
 	pet._events.folder = "user://test_events_%d" % OS.get_process_id()
 
 
@@ -78,12 +78,12 @@ func _process(delta: float) -> bool:
 		pet.fake = pointing.call()
 	elif stroking:
 		pet.fake = body() + Vector2(sin(clock * 14.0) * 22.0, 0)
-	elif not pet._has_pointer:
+	elif not pet.stealing.has_pointer:
 		pet.fake = spot
-	if clips.is_empty() or clips[-1] != pet._clip:
-		clips.append(pet._clip)
-	if states.is_empty() or states[-1] != pet._state:
-		states.append(pet._state)
+	if clips.is_empty() or clips[-1] != pet.clip:
+		clips.append(pet.clip)
+	if states.is_empty() or states[-1] != pet.state:
+		states.append(pet.state)
 	if _trace:
 		_write_trace()
 	return false
@@ -111,52 +111,52 @@ func until(test: Callable, most: float) -> bool:
 
 
 func until_clip(clip: String, most := 20.0) -> bool:
-	return await until(func() -> bool: return pet._clip == clip, most)
+	return await until(func() -> bool: return pet.clip == clip, most)
 
 
 func until_state(state: String, most := 20.0) -> bool:
-	return await until(func() -> bool: return pet._state == state, most)
+	return await until(func() -> bool: return pet.state == state, most)
 
 
 func area() -> Rect2i:
-	return DisplayServer.screen_get_usable_rect(pet._screen)
+	return DisplayServer.screen_get_usable_rect(pet.screen)
 
 
 ## Keeps him from finding things to do by himself.
 func keep_calm() -> void:
-	pet._video_rest = 1e9
-	pet._dance_rest = 1e9
-	pet._pounce_rest = 1e9
-	pet._steal_rest = 1e9
+	pet.watching.rest = 1e9
+	pet.dancing.rest = 1e9
+	pet.pouncing.rest = 1e9
+	pet.stealing.rest = 1e9
 
 
 ## Stands him this far from the left of the screen, until told otherwise.
 func stand(along := 1000.0, direction := -1) -> void:
-	pet._x = area().position.x + along
-	pet._direction = direction
-	pet._start("idle")
-	pet._begin("idle", 0.2)
-	pet._state_left = 1e9
+	pet.x = area().position.x + along
+	pet.direction = direction
+	pet.start("idle")
+	pet.begin("idle", 0.2)
+	pet.state_left = 1e9
 
 
 func walk(along := 1000.0, direction := -1) -> void:
 	stand(along, direction)
-	pet._start("walk")
-	pet._begin("walk", 0.2)
-	pet._state_left = 1e9
-	pet._wants_turn = false
+	pet.start("walk")
+	pet.begin("walk", 0.2)
+	pet.state_left = 1e9
+	pet.wants_turn = false
 
 
 func sleep(along := 1000.0) -> void:
 	stand(along)
-	pet._start("sleep")
-	pet._begin("coiled")
-	pet._state_left = 1e9
+	pet.start("sleep")
+	pet.begin("coiled")
+	pet.state_left = 1e9
 
 
 ## Somewhere on him to point at.
 func body() -> Vector2:
-	return Vector2(root.position) + Vector2(pet._margin + pet._size.x * 0.45, pet._size.y * 0.68)
+	return Vector2(root.position) + Vector2(pet.margin + pet.size.x * 0.45, pet.size.y * 0.68)
 
 
 func press(down: bool) -> void:
@@ -180,29 +180,29 @@ func press_pile(down: bool) -> void:
 	var event := InputEventMouseButton.new()
 	event.button_index = MOUSE_BUTTON_LEFT
 	event.pressed = down
-	pet._hoard.window_input.emit(event)
+	pet.hoard.window_input.emit(event)
 
 
 func fill_pile(pieces: int) -> void:
 	for i in pieces:
-		pet._hoard.add(pet._hoard.KINDS[i * 5 % 8], Vector2(pet._hoard.position))
+		pet.hoard.add(pet.hoard.KINDS[i * 5 % 8], Vector2(pet.hoard.position))
 
 
 ## Moves the pile along the floor, as by dragging.
 func drag_pile(by: int) -> void:
 	var at := [Vector2i(1000, 900)]
-	pet._hoard.pointer = func() -> Vector2i: return at[0]
+	pet.hoard.pointer = func() -> Vector2i: return at[0]
 	press_pile(true)
 	for i in range(1, 11):
 		at[0] = Vector2i(1000 + by * i / 10, 900)
 		var event := InputEventMouseMotion.new()
 		event.button_mask = MOUSE_BUTTON_MASK_LEFT
-		pet._hoard.window_input.emit(event)
+		pet.hoard.window_input.emit(event)
 	press_pile(false)
 
 
 func is_on_screen() -> bool:
-	return pet._x >= area().position.x - 1.0 and pet._x <= area().end.x - pet._size.x + 1.0
+	return pet.x >= area().position.x - 1.0 and pet.x <= area().end.x - pet.size.x + 1.0
 
 
 func has_second_screen() -> bool:
@@ -219,9 +219,9 @@ func _write_trace() -> void:
 	var seen: Array[String] = []
 	_look_at(root, seen)
 	seen.sort()
-	var said: Array = pet._hotkey.said.slice(_said)
-	_said = pet._hotkey.said.size()
-	_trace.store_line("%d %s %s %.2f %.2f %s %s %s" % [_frame, pet._clip, pet._state, pet._x, pet._altitude, root.position, hash("\n".join(seen)), ",".join(said)])
+	var said: Array = pet.hotkey.said.slice(_said)
+	_said = pet.hotkey.said.size()
+	_trace.store_line("%d %s %s %.2f %.2f %s %s %s" % [_frame, pet.clip, pet.state, pet.x, pet.altitude, root.position, hash("\n".join(seen)), ",".join(said)])
 	if "--all" in OS.get_cmdline_user_args():
 		_trace.store_line("  " + "\n  ".join(seen))
 
@@ -235,7 +235,7 @@ func _remembered(node: Node, script: Script) -> Array:
 
 
 func _look_at(node: Node, seen: Array[String]) -> void:
-	if node == pet._menu:
+	if node == pet.menu:
 		return
 	var script: Script = node.get_script()
 	var kind := node.get_class()

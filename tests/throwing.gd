@@ -8,7 +8,7 @@ const THROWS := {"left": Vector2(-2800, -300), "right": Vector2(2800, -200), "up
 
 func set_up() -> void:
 	super()
-	pet._menu.size_factor = {"big": 1.25, "small": 0.75}.get(case, 1.0)
+	pet.menu.size_factor = {"big": 1.25, "small": 0.75}.get(case, 1.0)
 
 
 func run() -> void:
@@ -17,18 +17,18 @@ func run() -> void:
 	if case == "asleep":
 		sleep(1300.0)
 	if case == "loot":
-		pet._loot = "crown"
+		pet.errands.loot = "crown"
 	if case == "click":
 		spot = body()
 		pet.fake = spot
 		click()
-		check(pet._hop > 0.0 and pet._state == "walk", "a click only makes him hop")
+		check(pet.hop > 0.0 and pet.state == "walk", "a click only makes him hop")
 		return
 	if case == "flicks":
 		await _flicks()
 		return
 	await _lift()
-	check(pet._state == "held", "is picked up")
+	check(pet.state == "held", "is picked up")
 	if case == "swinging":
 		var hung := spot
 		pointing = func() -> Vector2: return hung + Vector2(300.0 * sin(clock * 9.0), 0)
@@ -36,12 +36,12 @@ func run() -> void:
 		pointing = Callable()
 	await _throw(THROWS.get(case, Vector2(120, 0)), 0.15)
 	if case in ["gentle", "swinging"]:
-		check(pet._state != "thrown", "is put down gently")
+		check(pet.state != "thrown", "is put down gently")
 	else:
-		check(pet._state == "thrown", "is thrown")
+		check(pet.state == "thrown", "is thrown")
 		check(await until_clip("dazed", 12.0), "lands in a heap")
 		check(("splat" in clips) == (case != "down"), "hits the edge, unless thrown at the floor")
-	check(await until(func() -> bool: return pet._clip in ["idle", "walk"] and is_on_screen(), 45.0), "gets up again")
+	check(await until(func() -> bool: return pet.clip in ["idle", "walk"] and is_on_screen(), 45.0), "gets up again")
 
 
 func _lift() -> void:
@@ -72,4 +72,4 @@ func _flicks() -> void:
 		await wait(0.2)
 		await _lift()
 		await _throw(Vector2(-flick[0], 0), flick[1])
-		check((pet._state == "thrown") == flick[2], "%d pixels a second for %.2f s" % [flick[0], flick[1]])
+		check((pet.state == "thrown") == flick[2], "%d pixels a second for %.2f s" % [flick[0], flick[1]])
