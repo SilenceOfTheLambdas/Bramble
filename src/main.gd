@@ -157,6 +157,9 @@ func _ready() -> void:
 	hotkey.game_quit.connect(func() -> void:
 		if menu.chatter:
 			chatter.notice("quit"))
+	hotkey.pc_noticed.connect(func(what: String) -> void:
+		if menu.chatter:
+			chatter.notice("pc_" + what))
 	hotkey.tell("games " + ProjectSettings.globalize_path("user://games.txt"))
 	menu.game_marked.connect(func(game: bool) -> void:
 		hotkey.tell("mark game" if game else "mark other"))

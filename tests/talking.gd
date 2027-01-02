@@ -2,7 +2,7 @@ extends "res://tests/case.gd"
 ## Remarks: when he makes them, and what stops him.
 
 const CASES := ["left", "right", "walking", "clicked", "hotkey", "switched_off", "picked_up", "full", "told_pass", "told_fail",
-	"moments", "gaps", "silent", "petted", "woken", "thrown", "treasure", "sent", "sent_asleep", "missed", "quip_gaps", "clock", "greets", "while_watching", "while_dancing", "while_held", "while_hoard", "asleep", "twice", "mutters", "counts", "own_lines", "lines"]
+	"moments", "gaps", "silent", "petted", "woken", "thrown", "treasure", "sent", "sent_asleep", "missed", "quip_gaps", "clock", "greets", "while_watching", "while_dancing", "while_held", "while_hoard", "asleep", "twice", "mutters", "counts", "own_lines", "pc", "lines"]
 
 
 func set_up() -> void:
@@ -211,6 +211,11 @@ func run() -> void:
 				said[chatter.take()] = true
 			check("Welcome, boss." in said, "uses a line for its moment")
 			check(chatter._own["mutter"] == ["I smell biscuits.", "Note: remember the gold."], "plain lines are mutterings: %s" % [chatter._own["mutter"]])
+		"pc":
+			for what: String in ["low", "plugged", "busy", "disk"]:
+				chatter.pending = ""
+				pet.hotkey._hear_of_window(PackedStringArray(["pc", what]))
+				check(chatter.pending == "pc_" + what, "hears of %s" % what)
 		"lines":
 			for moment: String in chatter.LINES:
 				var said := {}

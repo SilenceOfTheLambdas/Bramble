@@ -33,6 +33,8 @@
 // seconds, and "no-music" when it stops, until told "music off". Song titles are only
 // compared, to tell one song from the next.
 //
+// While noticing it also prints "pc low", "pc plugged", "pc busy" or "pc disk" (see pc.cs).
+//
 // Build: helpers\build.ps1
 using System;
 using System.Collections.Generic;
@@ -427,6 +429,8 @@ static class Hotkey
                 seen = process + " " + (game ? 1 : 0) + " " + (fills ? 1 : 0) + " " + (box.Left + box.Right) / 2 + " " + (box.Top + box.Bottom) / 2;
             }
             Say("activity " + idle + " " + seen);
+            foreach (string news in Pc.Look())
+                Say("pc " + news);
         }
     }
 

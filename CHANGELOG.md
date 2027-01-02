@@ -9,6 +9,7 @@ What changed in each release of Bramble.
 - A **Talking** setting: Silent, Quiet, Normal or Chatty.
 - He answers back when petted, picked up, thrown, woken, sent away or called back, and when his treasure is touched or a pounce misses.
 - He mutters to himself now and then, and counts the day's commits and failures.
+- With **Comment on what I do** on, he remarks on a low battery, the charger going in, a hard-working processor and a nearly full disk.
 - **Add my own lines** in the menu: a file of things for him to say.
 - Greetings for mornings, lunch, Friday afternoons, weekends and a few holidays.
 - More lines, so that he repeats himself less.

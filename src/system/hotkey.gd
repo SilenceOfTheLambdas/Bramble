@@ -28,6 +28,8 @@ signal music_gone
 ## use, whether it is a game or fills its screen, and where its middle is.
 ## A game was closed soon after it was started.
 signal game_quit
+## While asked: "low" battery, the charger "plugged" in, "busy" for a while, or the "disk" nearly full.
+signal pc_noticed(what: String)
 signal activity(idle: int, program: int, game: bool, fills: bool, middle: Vector2i)
 
 ## Stretches of the top edges of windows that can be seen, as of the last look_for_perches().
@@ -134,6 +136,8 @@ func _process(_delta: float) -> void:
 
 func _hear_of_window(parts: PackedStringArray) -> void:
 	match parts[0]:
+		"pc":
+			pc_noticed.emit(parts[1])
 		"gamequit":
 			game_quit.emit()
 		"activity":

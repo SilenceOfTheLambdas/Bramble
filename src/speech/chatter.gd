@@ -33,12 +33,12 @@ const FIRST_LOOK := 20.0
 const FRESH := 60.0
 ## Things you have just done or been waiting for are worth a sooner remark.
 ## They are made at once, with only this pause after whatever he said last.
-const EVENTS := ["commit", "push", "merge", "revert", "fail", "pass", "done", "quit", "commits", "fails", "comeback"]
+const EVENTS := ["commit", "push", "merge", "revert", "fail", "pass", "done", "quit", "commits", "fails", "comeback", "pc_low", "pc_plugged", "pc_busy", "pc_disk"]
 const EVENT_GAPS := [INF, 4.0, 4.0, 4.0]
 const AGAIN := {"game": 60.0, "back": 60.0, "break": 60.0, "late": 14400.0, "hop": 1800.0, "music": 1800.0,
 	"morning": 43200.0, "lunch": 43200.0, "friday": 43200.0, "weekend": 43200.0,
 	"newyear": 86400.0, "valentine": 86400.0, "halloween": 86400.0, "christmas": 86400.0,
-	"commit": 3.0, "push": 3.0, "merge": 3.0, "revert": 3.0, "fail": 3.0, "pass": 3.0, "done": 3.0, "quit": 60.0, "commits": 3.0, "fails": 3.0, "comeback": 3.0, "mutter": 0.0}
+	"commit": 3.0, "push": 3.0, "merge": 3.0, "revert": 3.0, "fail": 3.0, "pass": 3.0, "done": 3.0, "quit": 60.0, "commits": 3.0, "fails": 3.0, "comeback": 3.0, "mutter": 0.0, "pc_low": 600.0, "pc_plugged": 300.0, "pc_busy": 1800.0, "pc_disk": 86400.0}
 
 const LINES := {
 	"game": [
@@ -321,6 +321,29 @@ const LINES := {
 		"It passed! After %d goes. Legend.",
 		"%d fails and then THAT. Beautiful.",
 		"Victory! We don't speak of the other %d.",
+	],
+	"pc_low": [
+		"I'm running out of zap. So are you.",
+		"Battery's low. Feed it. Quickly.",
+		"The battery is sad. I can hear it.",
+		"Plug me in. I mean it. Well, it.",
+	],
+	"pc_plugged": [
+		"Ahh. Power. Delicious.",
+		"Charging. I felt that.",
+		"Saved by the cable.",
+		"Zap! Much better.",
+	],
+	"pc_busy": [
+		"Your fans are louder than my snoring.",
+		"It's working hard. Unlike me.",
+		"Warm in here. Nice.",
+		"Something is eating your computer.",
+	],
+	"pc_disk": [
+		"Your disk is nearly full. Even hoards end.",
+		"No room left! Throw out a tab or two.",
+		"The disk is stuffed. Like me after lunch.",
 	],
 	"mutter": [
 		"Is a pixel a kind of treasure?",
