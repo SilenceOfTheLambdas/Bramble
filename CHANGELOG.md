@@ -11,6 +11,11 @@ What changed in each release of Bramble.
 - Greetings for mornings, lunch, Friday afternoons, weekends and a few holidays.
 - More lines, so that he repeats himself less.
 
+### Fixed
+
+- He now notices `git push`.
+- Commits, builds and other news are remarked on at once, even while he watches a video or dances, and a second commit soon after the first is no longer ignored. He waits only while you have hold of him or his treasure.
+
 ### Changed
 
 - How often he talks now follows **Talking**, not the chaos level.

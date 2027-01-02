@@ -2,7 +2,7 @@ extends "res://tests/case.gd"
 ## Remarks: when he makes them, and what stops him.
 
 const CASES := ["left", "right", "walking", "clicked", "hotkey", "switched_off", "picked_up", "full", "told_pass", "told_fail",
-	"moments", "gaps", "silent", "petted", "woken", "thrown", "treasure", "sent", "sent_asleep", "missed", "quip_gaps", "clock", "greets", "lines"]
+	"moments", "gaps", "silent", "petted", "woken", "thrown", "treasure", "sent", "sent_asleep", "missed", "quip_gaps", "clock", "greets", "while_watching", "while_dancing", "while_held", "while_hoard", "asleep", "twice", "lines"]
 
 
 func set_up() -> void:
@@ -137,6 +137,52 @@ func run() -> void:
 			chatter._today = func() -> Dictionary: return {"month": 3, "day": 10, "weekday": 3, "hour": 8}
 			chatter._look = 0.5
 			check(await until(func() -> bool: return pet.bubble.visible, 8.0), "says good morning without watching what you do")
+		"while_watching", "while_dancing":
+			if case == "while_watching":
+				pet.watching.on_video_seen(Rect2i(area().position + Vector2i(1300, 200), Vector2i(640, 360)), false)
+				pet.start("watch")
+				check(await until_state("view"), "sits down to watch")
+			else:
+				pet.dancing.on_music_heard(100, 0.5)
+				pet.start("dance")
+				await wait(3.0)
+			var doing: String = pet.state
+			chatter.pending = ""
+			chatter.notice("commit")
+			check(await until(func() -> bool: return pet.bubble.visible, 6.0), "says so at once")
+			check(pet.state == doing, "and carries on: %s, was %s" % [pet.state, doing])
+		"while_held":
+			pet.throwing._pick_up()
+			chatter._quipped_at = chatter._now
+			await wait(0.2)
+			pet.bubble.hush()
+			chatter.notice("commit")
+			await wait(1.5)
+			check(not pet.bubble.visible and chatter.pending == "commit", "waits while he is held")
+			pet.throwing.let_go()
+			check(await until(func() -> bool: return pet.bubble.visible, 8.0), "and says it after")
+		"while_hoard":
+			fill_pile(3)
+			await wait(1.5)
+			chatter.notice("commit")
+			check(await until(func() -> bool: return pet.bubble.visible, 6.0), "says something")
+			press_pile(true)
+			chatter._quipped_at = chatter._now
+			await wait(0.5)
+			check(not pet.bubble.visible, "drops it when the treasure is taken hold of")
+			press_pile(false)
+		"asleep":
+			sleep()
+			await wait(0.6)
+			chatter.notice("commit")
+			check(await until(func() -> bool: return pet.bubble.visible, 3.0), "news is said in his sleep")
+			check(pet.state == "sleep", "without waking")
+		"twice":
+			chatter.notice("commit")
+			check(await until(func() -> bool: return pet.bubble.visible, 6.0), "says one")
+			check(await until(func() -> bool: return not pet.bubble.is_speaking(), 12.0), "finishes")
+			chatter.notice("commit")
+			check(await until(func() -> bool: return pet.bubble.visible, 6.0), "and another straight after")
 		"lines":
 			for moment: String in chatter.LINES:
 				var said := {}

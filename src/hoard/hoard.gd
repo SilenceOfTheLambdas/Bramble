@@ -194,6 +194,11 @@ func _on_input(event: InputEvent) -> void:
 			position.x = clampi(_was + by, _area.position.x, _area.end.x - size.x)
 
 
+## Whether you have hold of the pile.
+func is_held() -> bool:
+	return _pressed
+
+
 func _let_go() -> void:
 	if not _pressed:
 		return

@@ -27,12 +27,13 @@ const FIRST_LOOK := 20.0
 ## A remark not made within this many seconds is forgotten.
 const FRESH := 60.0
 ## Things you have just done or been waiting for are worth a sooner remark.
-const EVENTS := ["commit", "merge", "revert", "fail", "pass", "done", "quit"]
-const EVENT_GAPS := [INF, 360.0, 120.0, 45.0]
+## They are made at once, with only this pause after whatever he said last.
+const EVENTS := ["commit", "push", "merge", "revert", "fail", "pass", "done", "quit"]
+const EVENT_GAPS := [INF, 4.0, 4.0, 4.0]
 const AGAIN := {"game": 60.0, "back": 60.0, "break": 60.0, "late": 14400.0, "hop": 1800.0, "music": 1800.0,
 	"morning": 43200.0, "lunch": 43200.0, "friday": 43200.0, "weekend": 43200.0,
 	"newyear": 86400.0, "valentine": 86400.0, "halloween": 86400.0, "christmas": 86400.0,
-	"commit": 600.0, "merge": 60.0, "revert": 60.0, "fail": 120.0, "pass": 300.0, "done": 60.0, "quit": 60.0}
+	"commit": 3.0, "push": 3.0, "merge": 3.0, "revert": 3.0, "fail": 3.0, "pass": 3.0, "done": 3.0, "quit": 60.0}
 
 const LINES := {
 	"game": [
@@ -110,8 +111,22 @@ const LINES := {
 		"Bold commit. I like your confidence.",
 		"I hope the message says what you did.",
 		"Shiny new commit. Can I keep it?",
+		"Noted. In dragon memory, forever.",
+		"Commit! Tiny victory dance.",
+		"That is one way to do it.",
+		"Small commit or big one? No matter.",
 		"Committed to the bit. And to Git.",
 		"Tuck it in somewhere safe.",
+	],
+	"push": [
+		"Pushed! No hiding it now.",
+		"Off it goes. Wave goodbye.",
+		"It's out there. Be brave.",
+		"Delivered. I'd have flown it there faster.",
+		"Pushed. Let's pretend it was tested.",
+		"Up, up and away!",
+		"The others can see it now. Gulp.",
+		"Shipped! Treasure time?",
 	],
 	"merge": [
 		"Merged. Everyone hold your breath.",
@@ -397,7 +412,7 @@ func heard(idle: int, program: int, game: bool, filled: bool, at: Vector2i) -> v
 func notice(moment: String) -> void:
 	if _now - _said_at.get(moment, -1e9) < AGAIN[moment]:
 		return
-	if pending in ["game", "back"] and moment not in ["game", "back"]:
+	if moment not in EVENTS and (pending in EVENTS or (pending in ["game", "back"] and moment not in ["game", "back"])):
 		return
 	pending = moment
 	_waiting_since = _now
