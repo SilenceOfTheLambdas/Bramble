@@ -22,12 +22,15 @@ signal video_seen(at: Rect2i, full_screen: bool)
 signal video_gone
 ## Music is playing at this many beats a minute, or 0 while no beat is heard, with the next
 ## beat this many seconds away. Or the music stopped.
-signal music_heard(bpm: int, next: float)
+signal music_heard(bpm: int, next: float, is_video: bool)
 signal music_gone
 ## While asked: how long since anything was typed or clicked, a number for the program in
 ## use, whether it is a game or fills its screen, and where its middle is.
 ## A game was closed soon after it was started.
 signal game_quit
+## While asked: a game's window is here and it is called this, or it can no longer be seen.
+signal game_seen(at: Rect2i, full_screen: bool, title: String)
+signal game_gone
 ## While asked: "low" battery, the charger "plugged" in, "busy" for a while, or the "disk" nearly full.
 signal pc_noticed(what: String)
 signal activity(idle: int, program: int, game: bool, fills: bool, middle: Vector2i)
@@ -126,6 +129,8 @@ func _process(_delta: float) -> void:
 			perches_known.emit()
 		elif word == "no-music":
 			music_gone.emit()
+		elif word == "no-game":
+			game_gone.emit()
 		elif word == "no-video":
 			video_gone.emit()
 		elif " " in word:
@@ -136,6 +141,9 @@ func _process(_delta: float) -> void:
 
 func _hear_of_window(parts: PackedStringArray) -> void:
 	match parts[0]:
+		"game":
+			var corner := Vector2i(parts[1].to_int(), parts[2].to_int())
+			game_seen.emit(Rect2i(corner, Vector2i(parts[3].to_int(), parts[4].to_int()) - corner), parts[5] == "1", " ".join(parts.slice(6)))
 		"pc":
 			pc_noticed.emit(parts[1])
 		"gamequit":
@@ -143,7 +151,7 @@ func _hear_of_window(parts: PackedStringArray) -> void:
 		"activity":
 			activity.emit(parts[1].to_int(), parts[2].to_int(), parts[3] == "1", parts[4] == "1", Vector2i(parts[5].to_int(), parts[6].to_int()))
 		"music":
-			music_heard.emit(parts[1].to_int(), parts[2].to_int() / 1000.0)
+			music_heard.emit(parts[1].to_int(), parts[2].to_int() / 1000.0, parts.size() > 3 and parts[3] == "1")
 		"perch":
 			_found.append({"window": parts[1], "left": parts[2].to_int(), "right": parts[3].to_int(), "top": parts[4].to_int(),
 				"in_use": parts[5] == "1", "window_left": parts[6].to_int(), "window_right": parts[7].to_int()})

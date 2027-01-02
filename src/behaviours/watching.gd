@@ -1,5 +1,6 @@
 extends "res://src/bramble/part.gd"
-## Watching videos, and keeping out of the way of full-screen ones.
+## Watching videos (and games, when it is their turn), and keeping out of the way of
+## full-screen videos.
 
 ## Watching a video: how likely a reaction is each time round, for each level of chaos,
 ## how likely a look over the shoulder is, and how long before watching again, in seconds.
@@ -62,13 +63,22 @@ func mind() -> void:
 			pet.leaving.toggle()
 			makes_way = true
 	elif pet.clip == "view" and pet.state == "view":
-		var ahead: float = (video.at.get_center().x - pet.x - pet.look.size.x / 2.0) * pet.direction
-		if video_screen() != pet.screen or ahead < -60.0:
+		var ahead: float = (target().get_center().x - pet.x - pet.look.size.x / 2.0) * pet.direction
+		if target_screen() != pet.screen or ahead < -60.0:
 			pet.start("watch")
 
 
 func video_screen() -> int:
 	return maxi(pet.screens.screen_at(video.at.get_center()), 0) if video else pet.errands.home
+
+
+## The window to sit down in front of.
+func target() -> Rect2i:
+	return pet.gaming.game.at if pet.gaming.looking == "game" and pet.gaming.game else video.at
+
+
+func target_screen() -> int:
+	return maxi(pet.screens.screen_at(target().get_center()), 0) if video or pet.gaming.game else pet.errands.home
 
 
 func can_watch() -> bool:
@@ -78,11 +88,15 @@ func can_watch() -> bool:
 	return video_screen() == pet.screen or (side != 0 and pet.screens.neighbour(side) == video_screen())
 
 
-## Sits to one side of the middle of the video, whichever is nearer, and faces it.
+## Sits to one side of the middle of the video or game, whichever is nearer, and faces it. A
+## game that fills its screen is watched from well over to one side, clear of its middle.
 func go_and_watch() -> void:
 	var area := DisplayServer.screen_get_usable_rect(pet.screen)
-	var middle: float = video.at.get_center().x
-	var aside := clampf(video.at.size.x * 0.22, 80.0, 320.0)
+	var at := target()
+	var middle: float = at.get_center().x
+	var aside := clampf(at.size.x * 0.22, 80.0, 320.0)
+	if pet.gaming.looking == "game" and pet.gaming.game and pet.gaming.game.full:
+		aside = at.size.x * 0.38
 	var side := 1 if pet.x + pet.look.size.x / 2.0 > middle else -1
 	var seat := middle + side * aside
 	if seat + pet.look.size.x / 2.0 > area.end.x or seat - pet.look.size.x / 2.0 < area.position.x:

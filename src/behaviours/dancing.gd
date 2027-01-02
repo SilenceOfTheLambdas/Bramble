@@ -28,11 +28,11 @@ var cow := false
 var cow_chance := COW_CHANCE
 
 
-func on_music_heard(bpm: int, next: float) -> void:
+func on_music_heard(bpm: int, next: float, is_video := false) -> void:
 	if _music.is_empty() and pet.menu.chatter:
 		pet.chatter.notice("music")
 	var is_new := _music.is_empty()
-	_music = {"bpm": bpm, "beat": pet.time + next}
+	_music = {"bpm": bpm, "beat": pet.time + next, "video": is_video}
 	if is_new and rest <= 0.0 and pet.state in ["walk", "idle", "view"]:
 		if pet.state == "view":
 			pet.start("idle")
@@ -43,6 +43,15 @@ func on_music_gone() -> void:
 	_music = {}
 	if pet.state == "dance":
 		pet.start("idle")
+
+
+func has_music() -> bool:
+	return not _music.is_empty()
+
+
+## Music that is not just the sound of the video being watched.
+func has_music_of_its_own() -> bool:
+	return has_music() and not _music.video
 
 
 func can_dance() -> bool:

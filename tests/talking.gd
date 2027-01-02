@@ -40,7 +40,7 @@ func run() -> void:
 		"full":
 			chatter.fills = true
 			chatter.middle = area().get_center()
-			chatter.notice("game")
+			chatter.notice("back")
 			await wait(2.0)
 			check(not pet.bubble.visible, "keeps quiet over something full screen")
 			chatter.fills = false

@@ -82,7 +82,7 @@ func mind() -> void:
 	if pet.state == "sleep" and pet.chatter.pending not in pet.chatter.EVENTS:
 		return
 	# Not over something that takes the whole of his screen.
-	if pet.chatter.fills and DisplayServer.get_screen_from_rect(Rect2(pet.chatter.middle, Vector2.ONE)) == pet.screen:
+	if pet.chatter.fills and pet.chatter.pending not in pet.chatter.ABOUT_THE_GAME and DisplayServer.get_screen_from_rect(Rect2(pet.chatter.middle, Vector2.ONE)) == pet.screen:
 		return
 	var said: String = pet.chatter.take()
 	if pet.state in ["walk", "idle"] and pet.altitude <= 0.0 and not pet.perching.is_on and not pet.errands.loot:

@@ -27,7 +27,7 @@ var after := ""
 ## Which side to leave by for the screen with the treasure, or with the video when that is
 ## the errand, or 0 if there is no way.
 func way_there() -> int:
-	var goal: int = pet.watching.video_screen() if after == "watch" else home
+	var goal: int = pet.watching.target_screen() if after == "watch" else home
 	var there := DisplayServer.screen_get_usable_rect(goal).get_center().x
 	var side := signi(there - DisplayServer.screen_get_usable_rect(pet.screen).get_center().x)
 	return side if side and pet.screens.neighbour(side) >= 0 else 0

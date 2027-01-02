@@ -57,6 +57,7 @@ var stealing := preload("res://src/behaviours/stealing.gd").new(self)
 var leaving := preload("res://src/behaviours/leaving.gd").new(self)
 var errands := preload("res://src/behaviours/errands.gd").new(self)
 var watching := preload("res://src/behaviours/watching.gd").new(self)
+var gaming := preload("res://src/behaviours/gaming.gd").new(self)
 var dancing := preload("res://src/behaviours/dancing.gd").new(self)
 var perching := preload("res://src/behaviours/perching.gd").new(self)
 var throwing := preload("res://src/behaviours/throwing.gd").new(self)
@@ -148,6 +149,10 @@ func _ready() -> void:
 	hotkey.tell("videos on" if menu.videos else "videos off")
 	hotkey.music_heard.connect(dancing.on_music_heard)
 	hotkey.music_gone.connect(dancing.on_music_gone)
+	hotkey.game_seen.connect(func(at: Rect2i, full_screen: bool, title: String) -> void:
+		if menu.chatter:
+			gaming.on_game_seen(at, full_screen, title))
+	hotkey.game_gone.connect(gaming.on_game_gone)
 	hotkey.tell("music on" if menu.dance else "music off")
 	add_child(chatter)
 	add_child(bubble)
@@ -238,6 +243,8 @@ func _on_menu_changed() -> void:
 		dancing.on_music_gone()
 	hotkey.tell("notice on" if menu.chatter else "notice off")
 	_events.watch(menu.chatter, menu.projects)
+	if not menu.chatter:
+		gaming.on_game_gone()
 	if menu.talk == 0:
 		bubble.hush()
 	if not menu.chatter or menu.talk == 0:
@@ -263,6 +270,7 @@ func _process(delta: float) -> void:
 	pouncing.mind(delta)
 	talking.mind()
 	watching.mind()
+	gaming.mind(delta)
 	var playing := clip
 	var before := progress
 	movement.play(delta)
@@ -322,6 +330,8 @@ func put_pointer(at: Vector2i) -> void:
 func next_state() -> String:
 	if errands.loot:
 		return "deliver"
+	if state in ["walk", "idle", "fly"] and gaming.is_taking_turns() and not perching.is_on:
+		return gaming.take_turn()
 	if state in ["walk", "idle"] and dancing.can_dance():
 		return "dance"
 	if state in ["walk", "idle", "fly"] and watching.can_watch() and (watching.is_curious or randf() < 0.5):
@@ -369,7 +379,7 @@ func _pick_next(weights: Dictionary) -> String:
 func start(wanted: String) -> void:
 	if wanted == "watch" and (not watching.video or watching.video.full):
 		wanted = "idle"
-	if (wanted in ["nest", "guard", "hunt", "deliver", "fetch"] and screen != errands.home) or (wanted == "watch" and watching.video_screen() != screen):
+	if (wanted in ["nest", "guard", "hunt", "deliver", "fetch"] and screen != errands.home) or (wanted == "watch" and watching.target_screen() != screen):
 		errands.after = wanted
 		wanted = "visit" if errands.way_there() else "idle"
 	elif wanted != "visit":
@@ -459,6 +469,8 @@ func _click() -> void:
 			start("idle")
 	elif state in ["potter", "circle", "sleep", "perch", "view", "dance", "pet", "talk"]:
 		var asleep := state == "sleep"
+		if state in ["view", "dance"]:
+			gaming.put_off()
 		start("idle")
 		if asleep:
 			talking.quip("woken")

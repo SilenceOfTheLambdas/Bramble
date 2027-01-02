@@ -33,12 +33,14 @@ const FIRST_LOOK := 20.0
 const FRESH := 60.0
 ## Things you have just done or been waiting for are worth a sooner remark.
 ## They are made at once, with only this pause after whatever he said last.
-const EVENTS := ["commit", "push", "merge", "revert", "fail", "pass", "done", "quit", "commits", "fails", "comeback", "pc_low", "pc_plugged", "pc_busy", "pc_disk"]
+const EVENTS := ["commit", "push", "merge", "revert", "fail", "pass", "done", "quit", "commits", "fails", "comeback", "pc_low", "pc_plugged", "pc_busy", "pc_disk", "both", "triple"]
+## These are said even over something full screen, as that is what a game is.
+const ABOUT_THE_GAME := ["game", "gaming", "both", "triple"]
 const EVENT_GAPS := [INF, 4.0, 4.0, 4.0]
 const AGAIN := {"game": 60.0, "back": 60.0, "break": 60.0, "late": 14400.0, "hop": 1800.0, "music": 1800.0,
 	"morning": 43200.0, "lunch": 43200.0, "friday": 43200.0, "weekend": 43200.0,
 	"newyear": 86400.0, "valentine": 86400.0, "halloween": 86400.0, "christmas": 86400.0,
-	"commit": 3.0, "push": 3.0, "merge": 3.0, "revert": 3.0, "fail": 3.0, "pass": 3.0, "done": 3.0, "quit": 60.0, "commits": 3.0, "fails": 3.0, "comeback": 3.0, "mutter": 0.0, "pc_low": 600.0, "pc_plugged": 300.0, "pc_busy": 1800.0, "pc_disk": 86400.0}
+	"commit": 3.0, "push": 3.0, "merge": 3.0, "revert": 3.0, "fail": 3.0, "pass": 3.0, "done": 3.0, "quit": 60.0, "commits": 3.0, "fails": 3.0, "comeback": 3.0, "mutter": 0.0, "gaming": 0.0, "both": 1800.0, "triple": 1800.0, "pc_low": 600.0, "pc_plugged": 300.0, "pc_busy": 1800.0, "pc_disk": 86400.0}
 
 const LINES := {
 	"game": [
@@ -345,6 +347,36 @@ const LINES := {
 		"No room left! Throw out a tab or two.",
 		"The disk is stuffed. Like me after lunch.",
 	],
+	"gaming": [
+		"How's %s going? Winning? Lie to me.",
+		"So this is %s. I see. I don't.",
+		"I'm watching you play %s. No pressure.",
+		"Is %s supposed to look like that?",
+		"You and %s again. Should I be jealous?",
+		"I'd be brilliant at %s. No thumbs, though.",
+		"Any treasure in %s? Asking for me.",
+		"Good move. I think. Was it a move?",
+		"If you lose at %s, blame the dragon.",
+		"Behind you! Just kidding. Maybe.",
+		"I'm learning %s by staring. Nearly got it.",
+		"That looked expensive.",
+	],
+	"both": [
+		"A game AND a video? Two eyes, I suppose.",
+		"Playing %s and watching telly. Greedy.",
+		"Which one are you actually looking at?",
+		"I'll watch the video. You mind %s.",
+		"Two screens of fun. One dragon. Hmm.",
+		"You'll miss the good bit. Of both.",
+	],
+	"triple": [
+		"Game, video AND music?! My head!",
+		"Three things at once. Are you an octopus?",
+		"%s, a video and a tune. Show-off.",
+		"I can't dance AND watch both. Watch me try.",
+		"Your brain has more tabs than your browser.",
+		"All that's missing is a sandwich.",
+	],
 	"mutter": [
 		"Is a pixel a kind of treasure?",
 		"I could nap. I could also nap.",
@@ -384,6 +416,8 @@ const OWN_HELP := """# Things for Bramble to say, one on each line. Save, and he
 var own_file := "user://lines.txt"
 var _own := {}
 var _own_read := -1
+## What the game on now is called, or "".
+var game_name := ""
 ## The remark waiting to be made, or "".
 var pending := ""
 ## Whether what is in use fills its screen, and where its middle is.
@@ -607,4 +641,4 @@ func _draw_line(moment: String) -> String:
 		bag.shuffle()
 		_bags[moment] = bag
 	var line: String = _bags[moment].pop_back()
-	return line.replace("%d", str(_numbers.get(moment, 0)))
+	return line.replace("%d", str(_numbers.get(moment, 0))).replace("%s", game_name if game_name else "this game")

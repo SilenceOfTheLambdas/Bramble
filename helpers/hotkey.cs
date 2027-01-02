@@ -30,7 +30,7 @@
 // Told "music on", it looks for music: Spotify or YouTube Music playing, or a YouTube video
 // that calls itself music (see HasMusicClues) and has a steady beat. It listens to that one
 // app (see beat.cs) and prints "music <beats a minute, or 0> <ms to the next beat>" every two
-// seconds, and "no-music" when it stops, until told "music off". Song titles are only
+// seconds, followed by 1 if the song is a YouTube video, and "no-music" when it stops, until told "music off". Song titles are only
 // compared, to tell one song from the next.
 //
 // While noticing it also prints "pc low", "pc plugged", "pc busy" or "pc disk" (see pc.cs).
@@ -378,6 +378,19 @@ static class Hotkey
         return false;
     }
 
+    static string NameOf(uint process)
+    {
+        const uint QueryLimited = 0x1000;
+        IntPtr handle = OpenProcess(QueryLimited, false, process);
+        if (handle == IntPtr.Zero)
+            return "";
+        var path = new StringBuilder(1024);
+        int size = path.Capacity;
+        bool known = QueryFullProcessImageName(handle, 0, path, ref size);
+        CloseHandle(handle);
+        return known ? Games.Name(path.ToString()) : "";
+    }
+
     static bool IsRunning(uint id)
     {
         try { return !Process.GetProcessById((int)id).HasExited; }
@@ -388,16 +401,26 @@ static class Hotkey
 
     // Once a second while asked: "activity <seconds idle> <a number for the program in use>
     // <1 if a game> <1 if it fills its screen> <x> <y of its middle>". No names or titles.
+    // While a game's window can be seen, whether or not it is the one in use, also "game <left>
+    // <top> <right> <bottom> <1 if it fills its screen> <its name>", and "no-game" after.
     static void Notice()
     {
         string seen = "0 0 0 0 0";
         uint playing = 0;
         int since = 0;
+        IntPtr theGame = IntPtr.Zero;
+        string name = "";
+        bool shown = false, exclusively = false;
         while (true)
         {
             Thread.Sleep(noticing ? 1000 : 200);
             if (!noticing)
+            {
+                if (shown)
+                    Say("no-game");
+                shown = false;
                 continue;
+            }
             if (playing != 0 && !IsRunning(playing))
             {
                 if (Environment.TickCount - since < 180000)
@@ -424,9 +447,33 @@ static class Hotkey
                 {
                     playing = process;
                     since = Environment.TickCount;
+                    name = NameOf(process);
+                }
+                if (game)
+                {
+                    theGame = window;
+                    exclusively = exclusive;
+                }
+                else if (process == playing)  // you have said it is not one
+                {
+                    playing = 0;
+                    theGame = IntPtr.Zero;
                 }
                 bool fills = !desktop && (exclusive || FillsScreen(window, box));
                 seen = process + " " + (game ? 1 : 0) + " " + (fills ? 1 : 0) + " " + (box.Left + box.Right) / 2 + " " + (box.Top + box.Bottom) / 2;
+            }
+            // Before "activity", so that the name is known when the game is first remarked on.
+            Box there;
+            if (playing != 0 && theGame != IntPtr.Zero && IsWindow(theGame) && IsOnScreen(theGame) && Frame(theGame, out there))
+            {
+                bool full = exclusively || FillsScreen(theGame, there);
+                Say("game " + there.Left + " " + there.Top + " " + there.Right + " " + there.Bottom + " " + (full ? 1 : 0) + " " + name);
+                shown = true;
+            }
+            else if (shown)
+            {
+                Say("no-game");
+                shown = false;
             }
             Say("activity " + idle + " " + seen);
             foreach (string news in Pc.Look())
@@ -892,7 +939,8 @@ static class Hotkey
                         beaten |= bpm > 0;
                         if (++reports % 4 != 0 || (needsBeat && !beaten))
                             return;
-                        Say("music " + (int)Math.Round(bpm) + " " + (int)(next * 1000));
+                        // A beat is only asked of a YouTube video: the music is the video.
+                        Say("music " + (int)Math.Round(bpm) + " " + (int)(next * 1000) + " " + (needsBeat ? 1 : 0));
                         said = true;
                     };
                     if (ear == null)

@@ -59,6 +59,7 @@ small arrow beside the clock. Before deleting the program, switch off "Start wit
 | **Stroke** him: move the pointer back and forth over him | leans into your hand; keep going and he rolls over |
 | **Leave the pointer** lying near him | now and then he stalks it and pounces; move it while he wiggles and he misses |
 | Set **Talking** in the menu | Silent, Quiet, Normal or Chatty. Unless Silent, he answers back when you pet, pick up, wake or send him away, and greets mornings, lunch, Fridays, weekends and a few holidays |
+| Play a game | with **Comment on what I do** on, remarks about it. With a video too he takes turns watching each, and with music as well he dances in between |
 | Press **Add my own lines** | opens a file where you can write things for him to say |
 | Turn on **Comment on what I do** | a speech bubble now and then: games, long sessions, late nights, coming back, music, a low battery, a busy processor, a full disk |
 | **Watch my projects...** | remarks on commits, merges and reverts in the Git projects in a folder you choose |
@@ -153,6 +154,7 @@ Nothing Bramble sees or hears is kept or sent anywhere.
 - **Windows:** he checks where they are, so he can rest on them.
 - **Videos:** he asks Windows which apps are playing something, and looks for "YouTube" or "Twitch" in their window titles.
 - **Music:** he listens to the one app playing it to find the beat, never the microphone.
+- **Games:** with **Comment on what I do** on, he takes a game's name from the folder it is installed in, to put in what he says.
 - **Your files:** he never touches them. The treasure is only a drawing.
 
 You can switch videos and music off in his menu.
