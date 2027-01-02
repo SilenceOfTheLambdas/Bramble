@@ -18,8 +18,13 @@ const GAPS := [INF, 1800.0, 600.0, 180.0]
 const QUIP_GAPS := [INF, 180.0, 45.0, 12.0]
 ## These follow hard on another answer, so they do not wait for it.
 const QUIP_NOW := ["thrown", "bumped", "called"]
+## With nothing else to say, he mutters after this long without a word, by level of talking.
+const MUTTER_GAPS := [INF, 3600.0, 1500.0, 480.0]
+## Commits in a day that are worth counting out loud, and failures in a row.
+const MILESTONES := [5, 10, 20, 30, 50]
+const FAIL_STREAK := 3
 ## These need only the clock, so they are made even with "Comment on what I do" off.
-const CLOCK := ["morning", "lunch", "friday", "weekend", "newyear", "valentine", "halloween", "christmas"]
+const CLOCK := ["mutter", "morning", "lunch", "friday", "weekend", "newyear", "valentine", "halloween", "christmas"]
 const HOLIDAYS := {"01-01": "newyear", "02-14": "valentine", "10-31": "halloween", "12-25": "christmas"}
 ## Seconds between looks at the clock, and before the first one.
 const LOOK_EVERY := 30.0
@@ -28,12 +33,12 @@ const FIRST_LOOK := 20.0
 const FRESH := 60.0
 ## Things you have just done or been waiting for are worth a sooner remark.
 ## They are made at once, with only this pause after whatever he said last.
-const EVENTS := ["commit", "push", "merge", "revert", "fail", "pass", "done", "quit"]
+const EVENTS := ["commit", "push", "merge", "revert", "fail", "pass", "done", "quit", "commits", "fails", "comeback"]
 const EVENT_GAPS := [INF, 4.0, 4.0, 4.0]
 const AGAIN := {"game": 60.0, "back": 60.0, "break": 60.0, "late": 14400.0, "hop": 1800.0, "music": 1800.0,
 	"morning": 43200.0, "lunch": 43200.0, "friday": 43200.0, "weekend": 43200.0,
 	"newyear": 86400.0, "valentine": 86400.0, "halloween": 86400.0, "christmas": 86400.0,
-	"commit": 3.0, "push": 3.0, "merge": 3.0, "revert": 3.0, "fail": 3.0, "pass": 3.0, "done": 3.0, "quit": 60.0}
+	"commit": 3.0, "push": 3.0, "merge": 3.0, "revert": 3.0, "fail": 3.0, "pass": 3.0, "done": 3.0, "quit": 60.0, "commits": 3.0, "fails": 3.0, "comeback": 3.0, "mutter": 0.0}
 
 const LINES := {
 	"game": [
@@ -300,6 +305,41 @@ const LINES := {
 		"Merry Christmas! Where's my present?",
 		"Ho ho ho. I've been very good. Mostly.",
 	],
+	"commits": [
+		"That's %d commits today. Show-off.",
+		"%d commits! My hoard is jealous.",
+		"Commit number %d. Who's counting? Me.",
+		"%d today. Leave some for tomorrow.",
+	],
+	"fails": [
+		"Fail number %d. I believe in you, barely.",
+		"%d in a row. Shall I just burn it?",
+		"That's %d. The computer is winning.",
+		"%d fails. Snack break? Snack break.",
+	],
+	"comeback": [
+		"It passed! After %d goes. Legend.",
+		"%d fails and then THAT. Beautiful.",
+		"Victory! We don't speak of the other %d.",
+	],
+	"mutter": [
+		"Is a pixel a kind of treasure?",
+		"I could nap. I could also nap.",
+		"What if the cursor is a tiny bird?",
+		"My left horn itches.",
+		"I'm thinking about gold. Again.",
+		"Do taskbars have dragons under them?",
+		"Hum de dum. Dragon business.",
+		"I had a thought. It flew off.",
+		"Knights are just tinned snacks.",
+		"One day I'll count every coin. Twice.",
+		"Wings: fine. Tail: fine. Me: splendid.",
+		"I wonder what clouds taste like.",
+		"If I sit very still, am I an icon?",
+		"Fire is just spicy breathing.",
+		"You type a lot. I roar a lot. Same thing.",
+		"Somewhere, a sheep is worried.",
+	],
 }
 
 ## The remark waiting to be made, or "".
@@ -312,6 +352,10 @@ var _now := 0.0
 var _waiting_since := 0.0
 var _spoke_at := -1e9
 var _said_at := {}
+var _date := ""
+var _commits := 0
+var _fails := 0
+var _numbers := {}
 var _quipped_at := -1e9
 var _bags := {}
 var _program := 0
@@ -338,7 +382,7 @@ func _process(delta: float) -> void:
 ## Notices a time of day or a date worth a greeting, unless you seem to be away or there is
 ## already something to say.
 func _check_the_clock() -> void:
-	if pending or _idle >= BREAK:
+	if (pending and pending != "mutter") or _idle >= BREAK:
 		return
 	var today: Dictionary = _today.call()
 	var due: Array[String] = []
@@ -355,8 +399,9 @@ func _check_the_clock() -> void:
 		due.append("weekend")
 	for moment in due:
 		notice(moment)
-		if pending:
+		if pending and pending != "mutter":
 			return
+	notice("mutter")
 
 
 ## Forgets what it has seen, as when it is switched off.
@@ -410,6 +455,7 @@ func heard(idle: int, program: int, game: bool, filled: bool, at: Vector2i) -> v
 ## Something worth a remark has happened. Made when there is a chance, if not too soon after
 ## the same one. A game or your return matters more than the rest.
 func notice(moment: String) -> void:
+	moment = _count(moment)
 	if _now - _said_at.get(moment, -1e9) < AGAIN[moment]:
 		return
 	if moment not in EVENTS and (pending in EVENTS or (pending in ["game", "back"] and moment not in ["game", "back"])):
@@ -419,8 +465,41 @@ func notice(moment: String) -> void:
 
 
 func is_due(level: int) -> bool:
+	if pending == "mutter":  # not soon after starting, either
+		return _now - maxf(_spoke_at, 0.0) >= MUTTER_GAPS[level]
 	var gaps: Array = EVENT_GAPS if pending in EVENTS else GAPS
 	return pending != "" and _now - _spoke_at >= gaps[level]
+
+
+## Keeps the day's count of commits and the run of failures, and swaps in a remark about the
+## number when it has reached one worth saying. Forgotten when he closes.
+func _count(moment: String) -> String:
+	if moment not in ["commit", "fail", "pass"]:
+		return moment
+	var today: Dictionary = _today.call()
+	var date := "%02d-%02d" % [today.month, today.day]
+	if date != _date:
+		_date = date
+		_commits = 0
+		_fails = 0
+	match moment:
+		"commit":
+			_commits += 1
+			if _commits in MILESTONES:
+				_numbers["commits"] = _commits
+				return "commits"
+		"fail":
+			_fails += 1
+			if _fails >= FAIL_STREAK:
+				_numbers["fails"] = _fails
+				return "fails"
+		"pass":
+			var after := _fails
+			_fails = 0
+			if after >= FAIL_STREAK:
+				_numbers["comeback"] = after
+				return "comeback"
+	return moment
 
 
 ## The words for the waiting remark. Each is used once before any comes round again.
@@ -448,4 +527,5 @@ func _draw_line(moment: String) -> String:
 		var bag: Array = LINES[moment].duplicate()
 		bag.shuffle()
 		_bags[moment] = bag
-	return _bags[moment].pop_back()
+	var line: String = _bags[moment].pop_back()
+	return line.replace("%d", str(_numbers.get(moment, 0)))

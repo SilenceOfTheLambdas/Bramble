@@ -2,7 +2,7 @@ extends "res://tests/case.gd"
 ## Remarks: when he makes them, and what stops him.
 
 const CASES := ["left", "right", "walking", "clicked", "hotkey", "switched_off", "picked_up", "full", "told_pass", "told_fail",
-	"moments", "gaps", "silent", "petted", "woken", "thrown", "treasure", "sent", "sent_asleep", "missed", "quip_gaps", "clock", "greets", "while_watching", "while_dancing", "while_held", "while_hoard", "asleep", "twice", "lines"]
+	"moments", "gaps", "silent", "petted", "woken", "thrown", "treasure", "sent", "sent_asleep", "missed", "quip_gaps", "clock", "greets", "while_watching", "while_dancing", "while_held", "while_hoard", "asleep", "twice", "mutters", "counts", "lines"]
 
 
 func set_up() -> void:
@@ -117,7 +117,7 @@ func run() -> void:
 			check(chatter.quip("grabbed", 2) != "", "another one may")
 		"clock":
 			# [month, day, weekday, hour, what should be noticed]
-			for when: Array in [[3, 10, 3, 14, ""], [3, 10, 3, 8, "morning"], [3, 10, 3, 12, "lunch"], [3, 12, 5, 16, "friday"],
+			for when: Array in [[3, 10, 3, 14, "mutter"], [3, 10, 3, 8, "morning"], [3, 10, 3, 12, "lunch"], [3, 12, 5, 16, "friday"],
 					[3, 13, 6, 11, "weekend"], [12, 25, 4, 15, "christmas"], [1, 1, 5, 8, "newyear"]]:
 				chatter._said_at = {}
 				chatter.pending = ""
@@ -183,6 +183,24 @@ func run() -> void:
 			check(await until(func() -> bool: return not pet.bubble.is_speaking(), 12.0), "finishes")
 			chatter.notice("commit")
 			check(await until(func() -> bool: return pet.bubble.visible, 6.0), "and another straight after")
+		"mutters":
+			chatter.pending = "mutter"
+			chatter._now = 100.0
+			check(not chatter.is_due(2), "not soon after starting")
+			chatter._spoke_at = -1e9
+			chatter._now = 1505.0
+			check(chatter.is_due(2), "after a long quiet")
+			check(not chatter.is_due(1), "later when quiet")
+			check(not chatter.is_due(0), "never when silent")
+		"counts":
+			var seen: Array[String] = []
+			for moment: String in ["fail", "fail", "fail", "pass", "pass", "commit", "commit", "commit", "commit", "commit"]:
+				chatter.pending = ""
+				chatter._said_at = {}
+				chatter.notice(moment)
+				seen.append(chatter.pending)
+			check(seen == ["fail", "fail", "fails", "comeback", "pass", "commit", "commit", "commit", "commit", "commits"], str(seen))
+			check("5" in chatter.take(), "says the number")
 		"lines":
 			for moment: String in chatter.LINES:
 				var said := {}
