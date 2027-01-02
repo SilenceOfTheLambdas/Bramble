@@ -30,6 +30,11 @@
 <td width="33%" valign="top"><img src="docs/images/dance.webp" alt="Bramble dancing"><br><b>Dances to your music</b><br>On the beat, for Spotify and YouTube.</td>
 <td width="33%" valign="top"><img src="docs/images/pointer.webp" alt="Bramble flying off with the mouse pointer"><br><b>Steals your pointer</b><br>On Full menace only. Shake the mouse to get it back.</td>
 </tr>
+<tr>
+<td width="33%" valign="top"><img src="docs/images/sneeze.webp" alt="Bramble sneezing a burst of fire"><br><b>Sneezes fire</b><br>It builds up. Stand well back.</td>
+<td width="33%" valign="top"><img src="docs/images/tail.webp" alt="Bramble chasing his own tail until he is dizzy"><br><b>Chases his own tail</b><br>Round and round until he falls over, seeing stars.</td>
+<td width="33%" valign="top"><img src="docs/images/marshmallow.webp" alt="Bramble toasting a marshmallow"><br><b>Toasts marshmallows</b><br>Usually burnt. He eats them anyway.</td>
+</tr>
 </table>
 
 He also wanders about, circles before he sleeps, and gets a bump on the head if you throw him at
