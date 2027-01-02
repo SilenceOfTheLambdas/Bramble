@@ -2,6 +2,20 @@
 
 What changed in each release of Bramble.
 
+## Unreleased
+
+### Added
+
+- A **Talking** setting: Silent, Quiet, Normal or Chatty.
+- He answers back when petted, picked up, thrown, woken, sent away or called back, and when his treasure is touched or a pounce misses.
+- Greetings for mornings, lunch, Friday afternoons, weekends and a few holidays.
+- More lines, so that he repeats himself less.
+
+### Changed
+
+- How often he talks now follows **Talking**, not the chaos level.
+- The project's files are arranged into folders. Bramble behaves the same.
+
 ## v1.2.0 (2027-01-02)
 
 ### Added

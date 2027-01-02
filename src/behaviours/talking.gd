@@ -63,9 +63,9 @@ func mind() -> void:
 		var at := Vector2(pet.get_window().position) + Vector2((pet.look.size.x - mouth.x if pet.direction > 0 else mouth.x) + pet.look.margin, mouth.y - 52.0 * pet.look.ratio)
 		pet.bubble.follow(at, DisplayServer.screen_get_usable_rect(pet.screen), pet.direction)
 		return
-	if not pet.menu.chatter or not pet.chatter.is_due(pet.menu.talk):
+	if not pet.chatter.is_due(pet.menu.talk) or (not pet.menu.chatter and pet.chatter.pending not in pet.chatter.CLOCK):
 		return
-	if pet.state not in ["walk", "idle", "dance"] or pet.altitude > 0.0 or pet.perching.is_on or pet.errands.loot or pet.throwing.pressed or pet.menu.visible:
+	if pet.state not in ["walk", "idle", "dance"] or pet.altitude > 0.0 or pet.perching.is_on or pet.errands.loot or pet.throwing.pressed or pet.menu.visible or pet.hotkey.full or pet.watching.video.get("full", false):
 		return
 	# Not over something that takes the whole of his screen.
 	if pet.chatter.fills and DisplayServer.get_screen_from_rect(Rect2(pet.chatter.middle, Vector2.ONE)) == pet.screen:

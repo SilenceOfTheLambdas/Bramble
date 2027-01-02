@@ -18,12 +18,20 @@ const GAPS := [INF, 1800.0, 600.0, 180.0]
 const QUIP_GAPS := [INF, 180.0, 45.0, 12.0]
 ## These follow hard on another answer, so they do not wait for it.
 const QUIP_NOW := ["thrown", "bumped", "called"]
+## These need only the clock, so they are made even with "Comment on what I do" off.
+const CLOCK := ["morning", "lunch", "friday", "weekend", "newyear", "valentine", "halloween", "christmas"]
+const HOLIDAYS := {"01-01": "newyear", "02-14": "valentine", "10-31": "halloween", "12-25": "christmas"}
+## Seconds between looks at the clock, and before the first one.
+const LOOK_EVERY := 30.0
+const FIRST_LOOK := 20.0
 ## A remark not made within this many seconds is forgotten.
 const FRESH := 60.0
 ## Things you have just done or been waiting for are worth a sooner remark.
 const EVENTS := ["commit", "merge", "revert", "fail", "pass", "done", "quit"]
 const EVENT_GAPS := [INF, 360.0, 120.0, 45.0]
 const AGAIN := {"game": 60.0, "back": 60.0, "break": 60.0, "late": 14400.0, "hop": 1800.0, "music": 1800.0,
+	"morning": 43200.0, "lunch": 43200.0, "friday": 43200.0, "weekend": 43200.0,
+	"newyear": 86400.0, "valentine": 86400.0, "halloween": 86400.0, "christmas": 86400.0,
 	"commit": 600.0, "merge": 60.0, "revert": 60.0, "fail": 120.0, "pass": 300.0, "done": 60.0, "quit": 60.0}
 
 const LINES := {
@@ -231,6 +239,52 @@ const LINES := {
 		"Did someone say treasure?",
 		"Back by popular demand. Yours.",
 	],
+	"morning": [
+		"Morning. You look uncaffeinated.",
+		"Good morning! I've been up for minutes.",
+		"Rise and shine. Mostly shine.",
+		"Morning. Did you bring breakfast?",
+		"A new day. Same magnificent dragon.",
+		"Early, aren't we? Suspicious.",
+	],
+	"lunch": [
+		"Lunchtime. Feed the human.",
+		"I smell lunch. I don't. Go make one.",
+		"Eat something that isn't at your desk.",
+		"Want it toasted? I can help.",
+		"Midday. My belly is a clock.",
+		"Lunch! Share the crusts.",
+	],
+	"friday": [
+		"It's Friday. Why are we still here?",
+		"Friday! Don't start anything big.",
+		"Nearly the weekend. Look busy.",
+		"Friday afternoon: nap o'clock.",
+		"Ship it Monday. Trust the dragon.",
+	],
+	"weekend": [
+		"It's the weekend! Go outside. Take me.",
+		"Weekend! No meetings for dragons.",
+		"You, here, on a weekend? Bold.",
+		"Weekend plans: sit on treasure. Yours?",
+		"Saturday-ish rules: naps are compulsory.",
+	],
+	"newyear": [
+		"Happy New Year! My resolution is gold.",
+		"New year, same dragon. You're welcome.",
+	],
+	"valentine": [
+		"Happy Valentine's. I got you... nothing.",
+		"Roses are red, I'm mostly green.",
+	],
+	"halloween": [
+		"Happy Halloween. I'm going as a dragon.",
+		"Boo! Scared? Just a bit?",
+	],
+	"christmas": [
+		"Merry Christmas! Where's my present?",
+		"Ho ho ho. I've been very good. Mostly.",
+	],
 }
 
 ## The remark waiting to be made, or "".
@@ -251,13 +305,43 @@ var _changes: Array[float] = []
 var _gone := false
 var _worked := 0.0
 var _heard_at := -1.0
-var _hour := func() -> int: return Time.get_time_dict_from_system().hour
+var _idle := 0
+var _look := FIRST_LOOK
+var _today := func() -> Dictionary: return Time.get_datetime_dict_from_system()
 
 
 func _process(delta: float) -> void:
 	_now += delta
 	if pending and _now - _waiting_since > FRESH:
 		pending = ""
+	_look -= delta
+	if _look <= 0.0:
+		_look = LOOK_EVERY
+		_check_the_clock()
+
+
+## Notices a time of day or a date worth a greeting, unless you seem to be away or there is
+## already something to say.
+func _check_the_clock() -> void:
+	if pending or _idle >= BREAK:
+		return
+	var today: Dictionary = _today.call()
+	var due: Array[String] = []
+	var date := "%02d-%02d" % [today.month, today.day]
+	if date in HOLIDAYS:
+		due.append(HOLIDAYS[date])
+	if today.hour >= 5 and today.hour < 11:
+		due.append("morning")
+	if today.hour >= 12 and today.hour < 14:
+		due.append("lunch")
+	if today.weekday == 5 and today.hour >= 15 and today.hour < 19:
+		due.append("friday")
+	if today.weekday in [0, 6] and today.hour >= 9 and today.hour < 20:
+		due.append("weekend")
+	for moment in due:
+		notice(moment)
+		if pending:
+			return
 
 
 ## Forgets what it has seen, as when it is switched off.
@@ -267,6 +351,7 @@ func reset() -> void:
 	_games = {}
 	_changes = []
 	_gone = false
+	_idle = 0
 	_worked = 0.0
 	_heard_at = -1.0
 
@@ -276,6 +361,7 @@ func heard(idle: int, program: int, game: bool, filled: bool, at: Vector2i) -> v
 	middle = at
 	var since := 0.0 if _heard_at < 0.0 else minf(_now - _heard_at, 5.0)
 	_heard_at = _now
+	_idle = idle
 
 	if idle >= AWAY:
 		_gone = true
@@ -289,7 +375,7 @@ func heard(idle: int, program: int, game: bool, filled: bool, at: Vector2i) -> v
 	if _worked >= LONG_SESSION:
 		_worked -= THEN_EVERY
 		notice("break")
-	if _hour.call() < LATE_UNTIL and idle < 60:
+	if _today.call().hour < LATE_UNTIL and idle < 60:
 		notice("late")
 
 	if program != _program and program:

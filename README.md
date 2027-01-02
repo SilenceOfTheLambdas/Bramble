@@ -58,6 +58,7 @@ small arrow beside the clock. Before deleting the program, switch off "Start wit
 | **Click** him | hops, or wakes up |
 | **Stroke** him: move the pointer back and forth over him | leans into your hand; keep going and he rolls over |
 | **Leave the pointer** lying near him | now and then he stalks it and pounces; move it while he wiggles and he misses |
+| Set **Talking** in the menu | Silent, Quiet, Normal or Chatty. Unless Silent, he answers back when you pet, pick up, wake or send him away, and greets mornings, lunch, Fridays, weekends and a few holidays |
 | Turn on **Comment on what I do** | a speech bubble now and then: games, long sessions, late nights, coming back, music |
 | **Watch my projects...** | remarks on commits, merges and reverts in the Git projects in a folder you choose |
 | **Last program: A game / Not one** | tells him what he got wrong about the program you were just using |

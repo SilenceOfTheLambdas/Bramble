@@ -2,14 +2,13 @@ extends "res://tests/case.gd"
 ## Remarks: when he makes them, and what stops him.
 
 const CASES := ["left", "right", "walking", "clicked", "hotkey", "switched_off", "picked_up", "full", "told_pass", "told_fail",
-	"moments", "gaps", "silent", "petted", "woken", "thrown", "treasure", "sent", "sent_asleep", "missed", "quip_gaps", "lines"]
+	"moments", "gaps", "silent", "petted", "woken", "thrown", "treasure", "sent", "sent_asleep", "missed", "quip_gaps", "clock", "greets", "lines"]
 
 
 func set_up() -> void:
 	super()
 	pet.menu.chatter = true
 	pet.menu.talk = 2
-	pet.chatter._hour = func() -> int: return 14
 
 
 func run() -> void:
@@ -116,6 +115,28 @@ func run() -> void:
 			chatter._now += 46.0
 			check(chatter.quip("petted", 2) == "", "the same one waits longer")
 			check(chatter.quip("grabbed", 2) != "", "another one may")
+		"clock":
+			# [month, day, weekday, hour, what should be noticed]
+			for when: Array in [[3, 10, 3, 14, ""], [3, 10, 3, 8, "morning"], [3, 10, 3, 12, "lunch"], [3, 12, 5, 16, "friday"],
+					[3, 13, 6, 11, "weekend"], [12, 25, 4, 15, "christmas"], [1, 1, 5, 8, "newyear"]]:
+				chatter._said_at = {}
+				chatter.pending = ""
+				chatter._today = func() -> Dictionary: return {"month": when[0], "day": when[1], "weekday": when[2], "hour": when[3]}
+				chatter._check_the_clock()
+				check(chatter.pending == when[4], "%s: noticed '%s'" % [when, chatter.pending])
+			chatter._said_at = {"newyear": chatter._now}
+			chatter.pending = ""
+			chatter._check_the_clock()
+			check(chatter.pending == "morning", "a holiday already greeted leaves room for the morning")
+			chatter.pending = ""
+			chatter._idle = 600
+			chatter._check_the_clock()
+			check(chatter.pending == "", "not to an empty chair")
+		"greets":
+			pet.menu.chatter = false
+			chatter._today = func() -> Dictionary: return {"month": 3, "day": 10, "weekday": 3, "hour": 8}
+			chatter._look = 0.5
+			check(await until(func() -> bool: return pet.bubble.visible, 8.0), "says good morning without watching what you do")
 		"lines":
 			for moment: String in chatter.LINES:
 				var said := {}
@@ -147,5 +168,5 @@ func _check_moments(chatter: Node) -> void:
 	for i in 12:
 		hopped = noticed.call(1.0, 0, 20 + i % 3) == "hop" or hopped
 	check(hopped, "hopping between windows")
-	chatter._hour = func() -> int: return 2
+	chatter._today = func() -> Dictionary: return {"month": 3, "day": 10, "weekday": 3, "hour": 2}
 	check(noticed.call(1.0, 0, 5) == "late", "it is late")
