@@ -30,7 +30,7 @@ var _purr_rest := 0.0
 
 ## Whether the pointer is being run back and forth over Bramble.
 func _is_being_stroked() -> bool:
-	var pointer := pet.pointer()
+	var pointer: Vector2i = pet.pointer()
 	var moved := Vector2(pointer - _stroke_from)
 	_stroke_from = pointer
 	var on_him := Geometry2D.is_point_in_polygon(Vector2(pointer - pet.get_window().position), pet.get_window().mouse_passthrough_polygon)
@@ -58,7 +58,7 @@ func mind(delta: float) -> void:
 	_purr_rest = maxf(_purr_rest - delta, 0.0)
 	_sulk = maxf(_sulk - delta, 0.0)
 	var was := stroked
-	var free := _sulk <= 0.0 and pet.state in ["walk", "idle", "potter", "pet", "sleep", "perch"]
+	var free: bool = _sulk <= 0.0 and pet.state in ["walk", "idle", "potter", "pet", "sleep", "perch"]
 	stroked = free and _is_being_stroked()
 	if not stroked:
 		if was and treating:

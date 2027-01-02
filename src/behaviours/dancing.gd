@@ -87,9 +87,9 @@ func play(delta: float) -> void:
 	if pet.clip == "cow" and pet.state != "dance":
 		rate *= 2.5  # it is a long way round, so hurry
 	pet.progress += delta * rate
-	var wrapped := pet.progress >= 1.0
+	var wrapped: bool = pet.progress >= 1.0
 	pet.progress = fposmod(pet.progress, 1.0)
-	var hurry := pet.state != "dance" and pet.movement.is_rushing()
+	var hurry: bool = pet.state != "dance" and pet.movement.is_rushing()
 	if pet.clip == "cow":
 		if hurry or (wrapped and _dance_level() < 1):
 			going_up = false

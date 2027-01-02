@@ -27,7 +27,7 @@ var after := ""
 ## Which side to leave by for the screen with the treasure, or with the video when that is
 ## the errand, or 0 if there is no way.
 func way_there() -> int:
-	var goal := pet.watching.video_screen() if after == "watch" else home
+	var goal: int = pet.watching.video_screen() if after == "watch" else home
 	var there := DisplayServer.screen_get_usable_rect(goal).get_center().x
 	var side := signi(there - DisplayServer.screen_get_usable_rect(pet.screen).get_center().x)
 	return side if side and pet.screens.neighbour(side) >= 0 else 0
@@ -36,16 +36,16 @@ func way_there() -> int:
 ## Flies from one screen to the next, at a height that both of them have.
 func cross_over() -> void:
 	var here := DisplayServer.screen_get_usable_rect(pet.screen)
-	var other := pet.screens.neighbour(exit)
+	var other: int = pet.screens.neighbour(exit)
 	if other < 0:  # unplugged
 		pet.start("fly")
 		return
 	var there := DisplayServer.screen_get_usable_rect(other)
 	var lowest := here.end.y - mini(here.end.y, there.end.y) + 40.0
-	var highest := here.end.y - maxi(here.position.y, there.position.y) - pet.look.size.y
+	var highest: float = here.end.y - maxi(here.position.y, there.position.y) - pet.look.size.y
 	pet.movement.cruise_altitude = clampf(pet.movement.cruise_altitude, lowest, maxf(lowest, highest))
 	var border := here.end.x if exit > 0 else here.position.x
-	var past := (pet.x + pet.look.size.x / 2.0 - border) * exit
+	var past: float = (pet.x + pet.look.size.x / 2.0 - border) * exit
 	if absf(pet.altitude - pet.movement.cruise_altitude) > 30.0 and past > -pet.look.size.x / 2.0:
 		pet.x -= (past + pet.look.size.x / 2.0) * exit  # wait at the border until level
 	elif past >= 0.0:
@@ -79,7 +79,7 @@ func beside_hoard(gap: float) -> float:
 func on_hoard_moved() -> void:
 	if pet.state != "go" or then not in ["drop", "blast", "circle"]:
 		return
-	var x := hoard_middle() - pet.look.size.x / 2.0
+	var x: float = hoard_middle() - pet.look.size.x / 2.0
 	if then != "circle":
 		x = beside_hoard(70.0 * pet.look.ratio if then == "blast" else 0.0)
 		target_facing = pet.hoard.side()

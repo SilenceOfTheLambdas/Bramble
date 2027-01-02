@@ -30,6 +30,7 @@ To start with a particular activity (`idle`, `walk`, `sleep`, `fly`, `fire`, `fe
 
 Everything under `src/bramble` and `src/behaviours` is a part of Bramble, made by `main.gd`. A part
 keeps what it needs to remember and reaches the rest of him through `pet`, as in `pet.look.size`.
+Godot does not know the types of things reached that way, so write them out: `var art: float = pet.look.ratio`.
 
 To add something for him to do: make a file in `src/behaviours`, add it to the parts in `main.gd`,
 give it a place in `DURATIONS` and `HABITS` there, and say in `leave_standing` in `movement.gd`

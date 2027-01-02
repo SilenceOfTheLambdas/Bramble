@@ -1,4 +1,3 @@
-class_name Bramble
 extends Node2D
 ## Bramble walks, waits, naps and flies around the screen in a small transparent window.
 ## This starts him up and decides what he does next. The rest is in parts, one for each thing he does.

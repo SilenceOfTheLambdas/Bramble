@@ -30,14 +30,14 @@ func _set_alight() -> void:
 ## Flies after the pointer and, once just short of it, breathes fire. Returns the speed.
 func hunt(delta: float) -> float:
 	var area := DisplayServer.screen_get_usable_rect(pet.screen)
-	var pointer := pet.pointer()
-	var mouth := pet.look.mouth_on_screen()
-	var reach := pet.fire.FLAME_REACH * pet.look.ratio
+	var pointer: Vector2i = pet.pointer()
+	var mouth: Vector2 = pet.look.mouth_on_screen()
+	var reach: float = pet.fire.FLAME_REACH * pet.look.ratio
 	pet.movement.cruise_altitude = clampf(pet.movement.height_to_reach(pointer.y), 5.0, area.size.y - pet.look.size.y)
 	if pet.clip != "fly" and pet.clip != "flyturn" and pet.clip != "flyturnback":
 		return 60.0
-	var ahead := (pointer.x - mouth.x) * pet.direction
-	var below := pointer.y - mouth.y
+	var ahead: float = (pointer.x - mouth.x) * pet.direction
+	var below: float = pointer.y - mouth.y
 	if pet.fire.blow >= 0.0:
 		pet.fire.blow += delta
 		if not burn and pet.fire.blow >= IGNITE_AT and mouth.distance_to(pointer) < reach * 1.6:
@@ -60,7 +60,7 @@ func hunt(delta: float) -> float:
 	# Turning puts the mouth at the other end, so only turn for a pointer beyond that.
 	pet.movement.wants_turn = pet.fire.blow < 0.0 and ahead < -absf(pet.look.size.x - 2.0 * pet.look.mouths["fly"][0][0].x) - 20.0
 	# Stop short of it, so that the flames have room.
-	var short := ahead - reach * 0.6
+	var short: float = ahead - reach * 0.6
 	if short > 0.0 and absf(below) > 60.0:
 		short = maxf(short - 80.0, 0.0)  # get level with it first
 	return clampf(short * 3.0, -90.0, pet.movement.fly_speed())

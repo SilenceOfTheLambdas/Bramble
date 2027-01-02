@@ -44,7 +44,7 @@ func mind() -> void:
 
 
 func huff() -> void:
-	var mouth := pet.look.mouth()
+	var mouth: Array[Vector2] = pet.look.mouth()
 	flames.smoke(mouth[0] / pet.look.ratio, mouth[1])
 	flames.smoke(mouth[0] / pet.look.ratio, mouth[1].rotated(-0.5))
 	huffing = true
@@ -52,9 +52,9 @@ func huff() -> void:
 
 ## Blows flames from the mouth, which moves with the pictures, then a little smoke.
 func breathe(delta: float) -> void:
-	var mouth := pet.look.mouth()
-	var from := mouth[0] / pet.look.ratio
-	var heading := mouth[1]
+	var mouth: Array[Vector2] = pet.look.mouth()
+	var from: Vector2 = mouth[0] / pet.look.ratio
+	var heading: Vector2 = mouth[1]
 	if pet.state == "blast":  # aim at the cursor, as far as the neck allows
 		var cursor := Vector2(pet.pointer() - pet.get_window().position)
 		heading = heading.rotated(clampf(heading.angle_to(cursor - mouth[0]), -0.7, 0.7))
@@ -62,7 +62,7 @@ func breathe(delta: float) -> void:
 			heading = Vector2(signf(heading.x) * sqrt(0.75), 0.5)
 	var strength := smoothstep(0.37, 0.44, pet.progress) * smoothstep(0.74, 0.68, pet.progress)
 	flames.advance(delta, from, heading, strength)
-	var before := pet.progress - delta / pet.movement.MOVES["fire"]
+	var before: float = pet.progress - delta / pet.movement.MOVES["fire"]
 	if before < 0.55 and pet.progress >= 0.55:
 		_scorch(mouth[0] + heading * FLAME_REACH * pet.look.ratio)
 	for at: float in [0.76, 0.79, 0.82]:
@@ -72,16 +72,16 @@ func breathe(delta: float) -> void:
 
 ## The sneeze comes out as a burst of flame.
 func sneeze(delta: float) -> void:
-	var mouth := pet.look.mouth()
+	var mouth: Array[Vector2] = pet.look.mouth()
 	var strength := smoothstep(0.59, 0.61, pet.progress) * smoothstep(0.75, 0.7, pet.progress)
 	flames.advance(delta, mouth[0] / pet.look.ratio, mouth[1], strength)
 
 
 ## Fire from the air, aimed at the pointer.
 func breathe_in_flight(delta: float) -> void:
-	var mouth := pet.look.mouth()
-	var aim := Vector2(pet.pointer() - pet.get_window().position) - mouth[0]
-	var heading := mouth[1].rotated(clampf(mouth[1].angle_to(aim), -0.9, 0.9))
+	var mouth: Array[Vector2] = pet.look.mouth()
+	var aim: Vector2 = Vector2(pet.pointer() - pet.get_window().position) - mouth[0]
+	var heading: Vector2 = mouth[1].rotated(clampf(mouth[1].angle_to(aim), -0.9, 0.9))
 	var strength := 1.0 if blow > 0.1 and blow < 1.0 else 0.0
 	flames.advance(delta, mouth[0] / pet.look.ratio, heading, strength)
 

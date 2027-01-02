@@ -60,7 +60,7 @@ func _pick_up() -> void:
 
 ## A point of the rendered pictures, in the window, before any turning.
 func _spot_in_window(raw: Vector2) -> Vector2:
-	var spot := raw * pet.look.NORMAL_SCALE * pet.menu.size_factor
+	var spot: Vector2 = raw * pet.look.NORMAL_SCALE * pet.menu.size_factor
 	if pet.direction > 0:
 		spot.x = pet.look.size.x - spot.x
 	return spot + Vector2(pet.look.margin, 0)
@@ -77,7 +77,7 @@ func hang(delta: float) -> void:
 	pet.look.angle = clampf(pet.look.angle + _swing * delta, -0.9, 0.9)
 	_slack = _slack.lerp(Vector2.ZERO, 1.0 - exp(-delta * 14.0))
 
-	var screen := pet.screens.screen_at(pointer)
+	var screen: int = pet.screens.screen_at(pointer)
 	if screen >= 0:
 		pet.screen = screen
 	var area := DisplayServer.screen_get_usable_rect(pet.screen)
@@ -205,7 +205,7 @@ func _land_in_a_heap() -> void:
 
 
 func follow_middle() -> void:
-	var corner := middle - pet.look.size / 2.0
+	var corner: Vector2 = middle - pet.look.size / 2.0
 	pet.x = corner.x
 	pet.altitude = DisplayServer.screen_get_usable_rect(pet.screen).end.y - pet.look.soles - corner.y
 	pet.movement.place_window(Vector2i(roundi(corner.x - pet.look.margin), roundi(corner.y)))

@@ -23,7 +23,7 @@ func toggle() -> void:
 			pet.menu.hide()
 			pet.hoard.away = true
 			pet.start("leave")
-			var edges := pet.screens.free_edges()
+			var edges: Array[int] = pet.screens.free_edges()
 			pet.errands.exit = 0
 			if edges:
 				pet.errands.exit = pet.direction if pet.direction in edges else edges[0]
@@ -46,7 +46,7 @@ func vanish() -> void:
 
 func _come_back() -> void:
 	var area := DisplayServer.screen_get_usable_rect(pet.screen)
-	var edges := pet.screens.free_edges()
+	var edges: Array[int] = pet.screens.free_edges()
 	var side: int = edges.pick_random() if edges else pet.hoard.side()
 	pet.x = area.position.x - pet.look.size.x - 20.0 if side < 0 else area.end.x + 20.0
 	if not edges:

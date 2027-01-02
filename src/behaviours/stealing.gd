@@ -24,11 +24,11 @@ var _struggle := 0.0
 func swoop(delta: float) -> float:
 	time_left -= delta
 	var area := DisplayServer.screen_get_usable_rect(pet.screen)
-	var pointer := pet.pointer()
+	var pointer: Vector2i = pet.pointer()
 	if has_pointer:
 		# Anywhere the pointer went by itself is somebody pulling at it.
 		_struggle = maxf(_struggle - 400.0 * delta, 0.0) + Vector2(pointer - pointer_put).length()
-		var room := (pet.x - area.position.x) if pet.direction < 0 else (area.end.x - pet.look.size.x - pet.x)
+		var room: float = (pet.x - area.position.x) if pet.direction < 0 else (area.end.x - pet.look.size.x - pet.x)
 		if time_left <= 0.0 or _struggle > SHAKE or pet.hotkey.busy or pet.menu.visible or room < 20.0:
 			pet.start("fly")
 		return KEEP_SPEED
@@ -36,7 +36,7 @@ func swoop(delta: float) -> float:
 	if time_left <= 0.0 or pet.menu.visible or not area.has_point(pointer):
 		pet.start("fly")
 		return pet.movement.fly_speed()
-	var mouth := pet.look.mouth_on_screen()
+	var mouth: Vector2 = pet.look.mouth_on_screen()
 	pet.movement.cruise_altitude = clampf(pet.movement.height_to_reach(pointer.y), 5.0, area.size.y - pet.look.size.y)
 	if pet.clip != "fly":
 		return 60.0
@@ -48,7 +48,7 @@ func swoop(delta: float) -> float:
 		pet.movement.cruise_altitude = minf(pet.altitude + 70.0, area.size.y - pet.look.size.y)
 		pet.voice.play("chirp")
 		return KEEP_SPEED
-	var ahead := (pointer.x - mouth.x) * pet.direction
+	var ahead: float = (pointer.x - mouth.x) * pet.direction
 	# Turning puts the mouth at the other end, so only turn for a pointer beyond that.
 	pet.movement.wants_turn = ahead < -absf(pet.look.size.x - 2.0 * pet.look.mouths["fly"][0][0].x) - 20.0
 	if ahead > 0.0 and absf(pointer.y - mouth.y) > 60.0:
@@ -57,6 +57,6 @@ func swoop(delta: float) -> float:
 
 
 func can_steal() -> bool:
-	var pointer := pet.pointer()
+	var pointer: Vector2i = pet.pointer()
 	return (rest <= 0.0 and pet.hotkey.can_watch() and not pet.menu.visible
 		and DisplayServer.screen_get_usable_rect(pet.screen).has_point(pointer) and pet.movement.height_to_reach(pointer.y) > -10.0)

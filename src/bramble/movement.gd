@@ -85,7 +85,7 @@ func play(delta: float) -> void:
 		if pet.state_left <= 0.0:
 			pet.start(pet.next_state())
 
-	var before := pet.progress
+	var before: float = pet.progress
 	if pet.clip in pet.dancing.DANCES or pet.clip == "cow":
 		pet.dancing.play(delta)
 		return
@@ -129,7 +129,7 @@ func play(delta: float) -> void:
 	elif pet.clip in ["pet", "roll"] and pet.state != "pet":
 		pace = 2.5
 	pet.progress += delta * pace / {"pet": 1.6, "roll": 1.5, "idle": IDLE_CYCLE, "walk": WALK_CYCLE, "fly": 1.0 / FLAPS_PER_SECOND, "coiled": BREATH_CYCLE, "dangle": 4.2, "view": 5.0, "held": 0.9, "tumble": 0.5}[pet.clip]
-	var wrapped := pet.progress >= 1.0
+	var wrapped: bool = pet.progress >= 1.0
 	pet.progress = fposmod(pet.progress, 1.0)
 	match pet.clip:
 		"idle":
@@ -139,7 +139,7 @@ func play(delta: float) -> void:
 			elif wrapped and pet.state != "idle":
 				leave_standing()
 		"pet":  # the rubbing is level half way round as well as at the start
-			var level := wrapped or (before < 0.5 and pet.progress >= 0.5)
+			var level: bool = wrapped or (before < 0.5 and pet.progress >= 0.5)
 			if level and pet.state != "pet":
 				begin("peton", 1.0)
 			elif wrapped and pet.petting.treating:
@@ -247,7 +247,7 @@ func leave_standing() -> void:
 ## Called each half cycle of the walk, when one of the back feet lifts.
 func _step_taken(phase: float) -> void:
 	if pet.state == "go":
-		var ahead := (pet.errands.target_x - pet.x) * pet.direction
+		var ahead: float = (pet.errands.target_x - pet.x) * pet.direction
 		if absf(ahead) <= pet.errands.NEAR and pet.errands.target_facing in [0, pet.direction]:
 			pet.start(pet.errands.then)
 		else:
@@ -264,7 +264,7 @@ func _step_taken(phase: float) -> void:
 			return
 	if pet.state == "pounce" and wants_turn:
 		return  # walk on until the step it turns on
-	var too_far := pet.state == "go" and absf(pet.errands.target_x - pet.x) > pet.errands.FAR
+	var too_far: bool = pet.state == "go" and absf(pet.errands.target_x - pet.x) > pet.errands.FAR
 	if too_far or pet.state not in ["walk", "potter", "circle", "go"]:
 		begin("halthalf" if phase == 0.5 else "halt")
 
@@ -313,7 +313,7 @@ func _finish(at_end: bool) -> void:
 			begin("view")
 		"cue", "bopdown", "spinup":
 			# The level reached: this step's dance, or the one below after going back down.
-			var level := pet.dancing.DANCE_STEPS.find(pet.clip) - (0 if at_end else 1)
+			var level: int = pet.dancing.DANCE_STEPS.find(pet.clip) - (0 if at_end else 1)
 			if level < 0:
 				leave_standing()
 			else:
@@ -327,7 +327,7 @@ func _finish(at_end: bool) -> void:
 			# A button held down or a full screen calls it off. A pointer that has moved
 			# makes him go for where it was, and miss.
 			if pet.state == "pounce" and at_end and not pet.hotkey.busy:
-				var dodged := Vector2(pet.pointer() - pet.pouncing.prey).length() > pet.pouncing.DODGE
+				var dodged: bool = Vector2(pet.pointer() - pet.pouncing.prey).length() > pet.pouncing.DODGE
 				begin("fumble" if dodged or randf() < pet.pouncing.FUMBLE_CHANCE else "spring")
 			else:
 				if pet.state == "pounce":
@@ -418,8 +418,8 @@ func move(delta: float) -> void:
 		pet.altitude = move_toward(pet.altitude, target, _climb_speed() * delta)
 
 	var left_edge := area.position.x
-	var right_edge := area.end.x - pet.look.size.x
-	var inside := pet.x >= left_edge and pet.x <= right_edge
+	var right_edge: float = area.end.x - pet.look.size.x
+	var inside: bool = pet.x >= left_edge and pet.x <= right_edge
 	if pet.state == "fetch" and not inside and pet.clip == "fly" and is_out_of_sight():
 		pet.errands.away_left -= delta
 		if pet.errands.away_left <= 0.0:
@@ -428,7 +428,7 @@ func move(delta: float) -> void:
 		pet.x += heading * speed * delta
 
 	# Turning waits for the right moment in the step or wingbeat, so ask early.
-	var ahead := (pet.x - left_edge) if pet.direction < 0 else (right_edge - pet.x)
+	var ahead: float = (pet.x - left_edge) if pet.direction < 0 else (right_edge - pet.x)
 	if pet.state == "fetch" or (pet.state == "leave" and pet.errands.exit):
 		wants_turn = pet.direction != pet.errands.exit
 	elif pet.state == "visit":
@@ -466,9 +466,9 @@ func height_to_reach(y: float) -> float:
 func _stays_up() -> bool:
 	if pet.state == "go" and not pet.errands.coming_down:
 		var area := DisplayServer.screen_get_usable_rect(pet.screen)
-		var ahead := (pet.errands.target_x - pet.x) * pet.direction
-		var inside := pet.x >= area.position.x and pet.x <= area.end.x - pet.look.size.x
-		var run := pet.altitude * FLY_SPEED / CLIMB_SPEED + (150.0 if is_rushing() else 90.0)
+		var ahead: float = (pet.errands.target_x - pet.x) * pet.direction
+		var inside: bool = pet.x >= area.position.x and pet.x <= area.end.x - pet.look.size.x
+		var run: float = pet.altitude * FLY_SPEED / CLIMB_SPEED + (150.0 if is_rushing() else 90.0)
 		pet.errands.coming_down = inside and (absf(ahead) < 200.0 or (ahead > 0.0 and ahead < run))
 	return pet.state in ["fly", "fetch", "leave", "steal", "visit", "perch", "hunt"] or (pet.state == "go" and not pet.errands.coming_down)
 

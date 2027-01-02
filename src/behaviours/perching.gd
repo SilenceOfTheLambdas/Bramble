@@ -30,7 +30,7 @@ func find() -> Array[Dictionary]:
 		var above: float = perch.top - area.position.y
 		if right - left < pet.look.size.x or above < pet.look.soles + pet.movement.LANDING_HEIGHT + 10.0 or area.end.y - perch.top < PERCH_LOWEST:
 			continue
-		var choice := perch.duplicate()
+		var choice: Dictionary = perch.duplicate()
 		choice.first = left + pet.look.size.x / 2.0
 		choice.last = right - pet.look.size.x / 2.0
 		found.append(choice)
@@ -74,8 +74,8 @@ func is_over() -> bool:
 
 ## Flies to above the spot, then down to it. Returns the speed, as pet.stealing.swoop does.
 func approach() -> float:
-	var ahead := (_perch_x() - pet.x) * pet.direction
-	var highest := DisplayServer.screen_get_usable_rect(pet.screen).size.y - pet.look.soles
+	var ahead: float = (_perch_x() - pet.x) * pet.direction
+	var highest: float = DisplayServer.screen_get_usable_rect(pet.screen).size.y - pet.look.soles
 	pet.movement.cruise_altitude = minf(height() + (pet.movement.LANDING_HEIGHT * 0.9 if absf(ahead) < 50.0 else 80.0), highest)
 	pet.movement.wants_turn = ahead < -100.0
 	return clampf(ahead * 3.0, -90.0, pet.movement.fly_speed())
@@ -89,7 +89,7 @@ func ride_along(delta: float) -> void:
 	ride.append([pet.time, spot])
 	while ride.size() > 2 and pet.time - ride[0][0] > 0.12:
 		ride.pop_front()
-	var screen := pet.screens.screen_at(spot - Vector2(0, 5))
+	var screen: int = pet.screens.screen_at(spot - Vector2(0, 5))
 	if screen >= 0:
 		pet.screen = screen
 	var area := DisplayServer.screen_get_usable_rect(pet.screen)
@@ -109,7 +109,7 @@ func ride_along(delta: float) -> void:
 ## Nothing underneath any more: hang there for a moment, then fall.
 func _slip() -> void:
 	# Where Bramble last lay, not where the window went.
-	var was_lying := pet.clip == "dangle"
+	var was_lying: bool = pet.clip == "dangle"
 	forget()
 	pet.start("thrown")
 	pet.movement.begin("slip", 0.0 if was_lying else 0.15)
@@ -117,8 +117,8 @@ func _slip() -> void:
 
 
 func fall_off() -> void:
-	var art := pet.look.NORMAL_SCALE * pet.menu.size_factor
-	var soles := DisplayServer.screen_get_usable_rect(pet.screen).end.y - pet.altitude
+	var art: float = pet.look.NORMAL_SCALE * pet.menu.size_factor
+	var soles: float = DisplayServer.screen_get_usable_rect(pet.screen).end.y - pet.altitude
 	pet.movement.begin("tumble")
 	pet.voice.play("yelp")
 	pet.throwing.middle = Vector2(pet.x + pet.look.size.x / 2.0 + PERCH_SHIFT.x * art * pet.direction, soles - 71.0 * art)

@@ -58,11 +58,11 @@ func _picture(animation: String, i: int) -> Texture2D:
 
 ## Fits everything to the size on the menu, keeping Bramble's middle where it was.
 func resize() -> void:
-	var art := NORMAL_SCALE * pet.menu.size_factor
+	var art: float = NORMAL_SCALE * pet.menu.size_factor
 	ratio = art / ART_SCALE
 	margin = 130.0 * ratio
 	pet.movement.walk_speed = pet.movement.WALK_SPEED * art
-	var middle := pet.x + size.x / 2.0
+	var middle: float = pet.x + size.x / 2.0
 	size = (_picture("idle", 0).get_size() * ratio).round()
 	pet.x = middle - size.x / 2.0
 	for animation: String in _raw:
@@ -117,7 +117,7 @@ func mouth_on_screen() -> Vector2:
 ## Which picture to draw: [animation, frame number, mirrored to face right].
 func _pick() -> Array:
 	var count: int = counts[pet.clip]
-	var right := pet.direction > 0
+	var right: bool = pet.direction > 0
 	match pet.clip:
 		"turnback", "flyturnback":
 			# Made from left to right like the others, so these play in reverse.
@@ -145,7 +145,7 @@ func show() -> void:
 	sprite.centered = false
 	# Turned and squashed about the point that stays put: where Bramble is held or
 	# touching something.
-	var art := NORMAL_SCALE * pet.menu.size_factor
+	var art: float = NORMAL_SCALE * pet.menu.size_factor
 	var pivot := Vector2(pet.throwing.MIDDLE.x, soles / art)
 	if animation in ["pickup", "held", "letgo"]:
 		pivot = pet.throwing.GRIP
@@ -153,7 +153,7 @@ func show() -> void:
 		pivot = pet.throwing.MIDDLE
 	elif animation == "splat":
 		pivot = pet.throwing.WALL
-	var spot := pivot * art
+	var spot: Vector2 = pivot * art
 	if mirrored:
 		spot.x = size.x - spot.x
 	sprite.offset = -spot / ratio
@@ -166,7 +166,7 @@ func show() -> void:
 	elif squash:  # squashed downwards, by landing
 		sprite.scale = Vector2(1.0 + squash * 0.3, 1.0 - squash) * ratio
 	if animation in pet.pouncing.POUNCES:
-		var t := pet.pouncing.time_in(animation, pet.progress)
+		var t: float = pet.pouncing.time_in(animation, pet.progress)
 		sprite.position += pet.pouncing.shift(mirrored)
 		sprite.scale = pet.pouncing.squashed(animation, t) * ratio
 		var lands: float = pet.pouncing.LANDINGS.get(animation, 2.0)
@@ -176,7 +176,7 @@ func show() -> void:
 		pet.pouncing.last_time = t
 	else:
 		pet.pouncing.last_time = 0.0
-	var turned := pet.throwing.held_angle() if pet.state == "held" else angle
+	var turned: float = pet.throwing.held_angle() if pet.state == "held" else angle
 	sprite.rotation = turned
 
 	pet.errands.loot_sprite.visible = pet.errands.loot != ""
@@ -186,7 +186,7 @@ func show() -> void:
 		pet.errands.loot_sprite.position = sprite.position + ((mouth()[0] - spot - Vector2(margin, 0)) * sprite.scale / ratio).rotated(turned) + Vector2(0, 5.0)
 		pet.errands.loot_sprite.rotation = sin(pet.time * 6.0) * 0.2
 
-	var dizzy := animation == "fumble" and pet.pouncing.time_in(animation, pet.progress) > 0.75 and pet.pouncing.time_in(animation, pet.progress) < 0.9
+	var dizzy: bool = animation == "fumble" and pet.pouncing.time_in(animation, pet.progress) > 0.75 and pet.pouncing.time_in(animation, pet.progress) < 0.9
 	stars.visible = (animation == "dazed" and pet.progress > 0.05 and pet.progress < 0.34) or dizzy or (animation == "dizzy" and pet.progress > 0.62 and pet.progress < 0.92)
 	if stars.visible:
 		var crown: Vector2 = mouths[animation][picked[1]][2]
@@ -210,7 +210,7 @@ func show() -> void:
 			head.x = size.x - head.x
 		hearts.scale = Vector2.ONE * ratio
 		hearts.position = Vector2(head.x + margin, maxf(head.y, 46.0 * ratio))
-	var asleep := (animation == "coiled" and pet.state == "sleep") or (animation == "dangle" and pet.state == "perch")
+	var asleep: bool = (animation == "coiled" and pet.state == "sleep") or (animation == "dangle" and pet.state == "perch")
 	for i in _snores.size():
 		var rise := fposmod(pet.time * 0.4 + i / 3.0, 1.0)
 		var at := Vector2(0.3 - rise * 0.14, 0.52 - rise * 0.25) * size

@@ -45,7 +45,7 @@ var last_time := 0.0
 ## Notices a pointer lying still within reach, and now and then goes for it.
 func mind(delta: float) -> void:
 	rest = maxf(rest - delta, 0.0)
-	var pointer := pet.pointer()
+	var pointer: Vector2i = pet.pointer()
 	if Vector2(pointer - _rest_spot).length() > 3.0:
 		_rest_spot = pointer
 		_rested = 0.0
@@ -86,7 +86,7 @@ func is_behind(pointer: Vector2i) -> bool:
 
 ## From standing and facing it, the start of the creep.
 func begin() -> void:
-	var pointer := pet.pointer()
+	var pointer: Vector2i = pet.pointer()
 	if not _is_prey(pointer):
 		pet.start("idle")
 		pet.movement.begin("idle")
