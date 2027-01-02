@@ -175,6 +175,7 @@ func _ready() -> void:
 	_add_tray()
 	menu.away_chosen.connect(leaving.toggle)
 	menu.changed.connect(_on_menu_changed)
+	menu.lines_chosen.connect(chatter.edit_own)
 	menu.quit_chosen.connect(get_tree().quit)
 	hoard.poked.connect(defending.on_hoard_poked)
 	hoard.moved.connect(errands.on_hoard_moved)

@@ -5,6 +5,8 @@ signal changed
 signal quit_chosen
 signal away_chosen
 signal startup_chosen(on: bool)
+## To add lines of your own for him to say.
+signal lines_chosen
 ## The program in use before the menu is, or is not, a game.
 signal game_marked(game: bool)
 
@@ -43,6 +45,7 @@ var _dance_switch := CheckButton.new()
 var _chatter_switch := CheckButton.new()
 var _startup_switch := CheckButton.new()
 var _projects_button := Button.new()
+var _lines_button := Button.new()
 var _game_buttons := HBoxContainer.new()
 var _away := Button.new()
 var _quit := Button.new()
@@ -74,6 +77,8 @@ func _ready() -> void:
 	_dance_switch.button_pressed = dance
 	_dance_switch.visible = OS.get_name() == "Windows"
 	rows.add_child(_dance_switch)
+	_lines_button.text = "Add my own lines..."
+	rows.add_child(_lines_button)
 	_chatter_switch.text = "Comment on what I do"
 	_chatter_switch.button_pressed = chatter
 	_chatter_switch.visible = OS.get_name() == "Windows"
@@ -124,6 +129,9 @@ func _ready() -> void:
 	_chatter_switch.toggled.connect(func(on: bool) -> void:
 		chatter = on
 		_apply())
+	_lines_button.pressed.connect(func() -> void:
+		lines_chosen.emit()
+		hide())
 	_startup_switch.toggled.connect(startup_chosen.emit)
 	_projects_button.pressed.connect(_choose_projects)
 	_away.pressed.connect(away_chosen.emit)
@@ -226,6 +234,7 @@ func _show_names() -> void:
 	_game_buttons.visible = chatter and OS.get_name() == "Windows"
 	_chaos_name.text = CHAOS[chaos]
 	_talk_name.text = TALK[talk]
+	_lines_button.visible = talk > 0
 	_size_name.text = "%d%%" % roundi(size_factor * 100.0)
 
 

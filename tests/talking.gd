@@ -2,7 +2,7 @@ extends "res://tests/case.gd"
 ## Remarks: when he makes them, and what stops him.
 
 const CASES := ["left", "right", "walking", "clicked", "hotkey", "switched_off", "picked_up", "full", "told_pass", "told_fail",
-	"moments", "gaps", "silent", "petted", "woken", "thrown", "treasure", "sent", "sent_asleep", "missed", "quip_gaps", "clock", "greets", "while_watching", "while_dancing", "while_held", "while_hoard", "asleep", "twice", "mutters", "counts", "lines"]
+	"moments", "gaps", "silent", "petted", "woken", "thrown", "treasure", "sent", "sent_asleep", "missed", "quip_gaps", "clock", "greets", "while_watching", "while_dancing", "while_held", "while_hoard", "asleep", "twice", "mutters", "counts", "own_lines", "lines"]
 
 
 func set_up() -> void:
@@ -201,6 +201,16 @@ func run() -> void:
 				seen.append(chatter.pending)
 			check(seen == ["fail", "fail", "fails", "comeback", "pass", "commit", "commit", "commit", "commit", "commits"], str(seen))
 			check("5" in chatter.take(), "says the number")
+		"own_lines":
+			var file := FileAccess.open(chatter.own_file, FileAccess.WRITE)
+			file.store_string("# a note\n\nI smell biscuits.\nback: Welcome, boss.\nNote: remember the gold.\n" + "x".repeat(91) + "\n")
+			file.close()
+			var said := {}
+			for i: int in chatter.LINES["back"].size() + 1:
+				chatter.pending = "back"
+				said[chatter.take()] = true
+			check("Welcome, boss." in said, "uses a line for its moment")
+			check(chatter._own["mutter"] == ["I smell biscuits.", "Note: remember the gold."], "plain lines are mutterings: %s" % [chatter._own["mutter"]])
 		"lines":
 			for moment: String in chatter.LINES:
 				var said := {}

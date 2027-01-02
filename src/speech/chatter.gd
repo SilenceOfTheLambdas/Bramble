@@ -342,6 +342,25 @@ const LINES := {
 	],
 }
 
+## The longest line of your own that fits in the bubble comfortably.
+const OWN_LONGEST := 90
+## What a new file of your own lines starts with.
+const OWN_HELP := """# Things for Bramble to say, one on each line. Save, and he picks them up.
+#
+# A plain line is something he mutters to himself:
+#   I smell biscuits.
+#
+# Start a line with a moment to use it then instead:
+#   back: Welcome back, boss.
+#   commit: Another fine commit.
+#
+# Moments: %s
+# Lines longer than %d letters are left out. Lines starting with # are ignored.
+"""
+
+var own_file := "user://lines.txt"
+var _own := {}
+var _own_read := -1
 ## The remark waiting to be made, or "".
 var pending := ""
 ## Whether what is in use fills its screen, and where its middle is.
@@ -471,6 +490,42 @@ func is_due(level: int) -> bool:
 	return pending != "" and _now - _spoke_at >= gaps[level]
 
 
+## Reads your own lines again if the file has changed.
+func _read_own() -> void:
+	var changed := int(FileAccess.get_modified_time(own_file)) if FileAccess.file_exists(own_file) else 0
+	if changed == _own_read:
+		return
+	_own_read = changed
+	_own = {}
+	_bags = {}
+	if not changed:
+		return
+	for line in FileAccess.get_file_as_string(own_file).split("\n"):
+		var words := line.strip_edges()
+		if words.is_empty() or words.begins_with("#"):
+			continue
+		var moment := "mutter"
+		var named := words.get_slice(":", 0).strip_edges().to_lower()
+		if ":" in words and named in LINES:
+			moment = named
+			words = words.substr(words.find(":") + 1).strip_edges()
+		if words and words.length() <= OWN_LONGEST:
+			if moment not in _own:
+				_own[moment] = []
+			_own[moment].append(words)
+
+
+## Opens your file of lines, making it first if there is none.
+func edit_own() -> void:
+	if not FileAccess.file_exists(own_file):
+		var file := FileAccess.open(own_file, FileAccess.WRITE)
+		if not file:
+			return
+		file.store_string(OWN_HELP % [", ".join(LINES.keys()), OWN_LONGEST])
+		file.close()
+	OS.shell_open(ProjectSettings.globalize_path(own_file))
+
+
 ## Keeps the day's count of commits and the run of failures, and swaps in a remark about the
 ## number when it has reached one worth saying. Forgotten when he closes.
 func _count(moment: String) -> String:
@@ -523,8 +578,9 @@ func quip(moment: String, level: int) -> String:
 
 
 func _draw_line(moment: String) -> String:
+	_read_own()
 	if not _bags.get(moment):
-		var bag: Array = LINES[moment].duplicate()
+		var bag: Array = LINES[moment] + _own.get(moment, [])
 		bag.shuffle()
 		_bags[moment] = bag
 	var line: String = _bags[moment].pop_back()

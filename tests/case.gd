@@ -56,6 +56,7 @@ func set_up() -> void:
 	pet = load("res://tests/pet.gd").new()
 	pet.hoard.file = own_file("hoard")
 	pet.menu.file = own_file("settings")
+	pet.chatter.own_file = own_file("lines")  # never your real ones
 	# An ordinary Wednesday afternoon, whatever the day is really.
 	pet.chatter._today = func() -> Dictionary: return {"month": 3, "day": 10, "weekday": 3, "hour": 14}
 	pet.menu.talk = 0  # only the tests of talking have him speak
