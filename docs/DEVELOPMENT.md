@@ -12,6 +12,45 @@ To run Bramble from the project you need [Godot 4.8](https://godotengine.org/). 
 
 To start with a particular activity (`idle`, `walk`, `sleep`, `fly`, `fire`, `fetch`, `nest`, `guard`, `steal` or `perch`), add `-- --state fly`. `sleep` plays the whole bedtime routine: a short wander, a circle on the spot, then curling up.
 
+## Where things are
+
+| Folder | What is in it |
+| --- | --- |
+| `src/main.gd` | Starts Bramble up and decides what he does next |
+| `src/bramble` | How he looks (`look.gd`) and how his clips follow each other and move him (`movement.gd`) |
+| `src/behaviours` | One file for each thing he does, such as `petting.gd` or `perching.gd` |
+| `src/effects` | Flames, scorch marks, hearts, stars and dust |
+| `src/hoard` | The treasure pile |
+| `src/speech` | What he says, the bubble, his sounds, and hearing of commits and builds |
+| `src/system` | The menu, the screens, and talking to the Windows helper |
+| `art` | Pictures, sounds and icons |
+| `helpers` | The Windows helper, and the add-ons for scripts and terminals |
+| `tools` | Making the pictures, sounds and the packaged program |
+| `tests` | Tests: see below |
+
+Everything under `src/bramble` and `src/behaviours` is a part of Bramble, made by `main.gd`. A part
+keeps what it needs to remember and reaches the rest of him through `pet`, as in `pet.look.size`.
+
+To add something for him to do: make a file in `src/behaviours`, add it to the parts in `main.gd`,
+give it a place in `DURATIONS` and `HABITS` there, and say in `leave_standing` in `movement.gd`
+which clip begins it.
+
+## Tests
+
+```powershell
+pwsh tests\run.ps1
+```
+
+This plays about 160 cases in the real app, with a pretend pointer and a pretend Windows helper, in
+a minute or two. Small windows come and go meanwhile. Add names to run only some: `tests\run.ps1 petting throwing:left`.
+Time goes in fixed steps, so a case does exactly the same each time. To change the code without changing Bramble, keep a
+trace of all he does beforehand, and compare afterwards:
+
+```powershell
+pwsh tests\run.ps1 -Save
+pwsh tests\run.ps1 -Compare
+```
+
 ## Animations
 
 Bramble is a 3D model (made with Meshy from the 2D drawing), rendered ahead of time
@@ -34,7 +73,7 @@ draws only when something changes, and checks 30 times a second while still, 10 
 
 ## Sounds
 
-The sounds are made from scratch by `tools/sounds.py`; `voice.gd` sets how loud each one is
+The sounds are made from scratch by `tools/sounds.py`; `src/speech/voice.gd` sets how loud each one is
 and when it plays. Run the script again after changing it, with any Python that has numpy.
 
 ## The hotkey
