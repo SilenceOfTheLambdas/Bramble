@@ -2,7 +2,7 @@
 
 What changed in each release of Bramble.
 
-## Unreleased
+## v1.3.0 (2027-01-02)
 
 ### Added
 
