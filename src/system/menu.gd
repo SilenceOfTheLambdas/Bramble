@@ -47,6 +47,9 @@ var _startup_switch := CheckButton.new()
 var _projects_button := Button.new()
 var _lines_button := Button.new()
 var _game_buttons := HBoxContainer.new()
+var _game_question := Label.new()
+## The program the question is about, or "" before one has been seen.
+var _program := ""
 var _away := Button.new()
 var _quit := Button.new()
 var _hotkey_hint := Label.new()
@@ -84,13 +87,14 @@ func _ready() -> void:
 	_chatter_switch.visible = OS.get_name() == "Windows"
 	rows.add_child(_chatter_switch)
 	rows.add_child(_projects_button)
-	var marks := Label.new()
-	marks.text = "Last program:"
-	marks.add_theme_font_size_override("font_size", 12)
-	_game_buttons.add_child(marks)
+	_game_question.add_theme_font_size_override("font_size", 12)
+	_game_question.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_game_question.custom_minimum_size.x = 210
+	rows.add_child(_game_question)
 	for game: bool in [true, false]:
 		var button := Button.new()
-		button.text = "A game" if game else "Not one"
+		button.text = "Yes" if game else "No"
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.pressed.connect(func() -> void:
 			game_marked.emit(game)
 			hide())
@@ -174,6 +178,12 @@ func has_just_closed() -> bool:
 	return Time.get_ticks_msec() - _closed_at < 400
 
 
+## Which program the question about games is about.
+func show_program(title: String) -> void:
+	_program = title
+	_show_names()
+
+
 func show_startup(on: bool) -> void:
 	_startup_switch.visible = true
 	_startup_switch.set_pressed_no_signal(on)
@@ -231,7 +241,9 @@ func _read() -> void:
 func _show_names() -> void:
 	_projects_button.visible = chatter
 	_projects_button.text = "Stop watching my projects" if projects else "Watch my projects..."
-	_game_buttons.visible = chatter and OS.get_name() == "Windows"
+	_game_buttons.visible = chatter and _program != "" and OS.get_name() == "Windows"
+	_game_question.visible = _game_buttons.visible
+	_game_question.text = "Is %s a game?" % _program
 	_chaos_name.text = CHAOS[chaos]
 	_talk_name.text = TALK[talk]
 	_lines_button.visible = talk > 0

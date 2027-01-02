@@ -18,6 +18,9 @@ What changed in each release of Bramble.
 
 ### Fixed
 
+- The menu now names the program it asks about ("Is Firefox a game?"), so it is not easily marked by mistake.
+- Answering no longer makes the menu claim that Ctrl+Alt+B is taken.
+- A browser or video player filling the screen is no longer taken for a game.
 - He now notices `git push`.
 - Commits, builds and other news are remarked on at once, even while he watches a video or dances, and a second commit soon after the first is no longer ignored. He waits only while you have hold of him or his treasure.
 

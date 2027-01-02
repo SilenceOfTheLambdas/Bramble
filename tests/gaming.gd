@@ -3,7 +3,7 @@ extends "res://tests/case.gd"
 ## and the turns he takes between it, a video and dancing.
 
 const CASES := ["comments", "unnamed", "full_screen", "both", "triple", "own_video", "alone", "turns", "all_three",
-	"game_closed", "video_closed", "shooed", "second_screen", "helper_words"]
+	"game_closed", "video_closed", "shooed", "second_screen", "helper_words", "menu_question"]
 
 ## [state, what he is looking at] each time he settles to something.
 var _did: Array[String] = []
@@ -85,6 +85,18 @@ func run() -> void:
 			await _watch_him(3)
 			check(_did == ["view video", "view game", "view video"], str(_did))
 			check(pet.screens.screen_at(Vector2(pet.x + 50.0, area().get_center().y)) >= 0, "ends up on a screen")
+		"menu_question":
+			check(not pet.menu._game_buttons.visible, "no question before a program is seen")
+			pet.hotkey._hear_of_window("last Visual Studio Code".split(" "))
+			pet.menu._show_names()
+			check(pet.menu._game_question.text == "Is Visual Studio Code a game?", pet.menu._game_question.text)
+			check(pet.menu._game_buttons.visible and pet.menu._game_question.visible, "asks")
+			var heard: Array[String] = []
+			pet.hotkey.settled.connect(func(state: String) -> void: heard.append(state))
+			pet.hotkey._hear("marked")
+			check(heard.is_empty(), "a saved choice says nothing of the hotkey: %s" % [heard])
+			pet.hotkey._hear("ready")
+			check(heard == ["ready"], "which is still heard")
 		"helper_words":
 			pet.hotkey._hear_of_window("game 100 50 900 650 1 The Witcher 3".split(" "))
 			check(pet.gaming.game == {"at": Rect2i(100, 50, 800, 600), "full": true, "name": "The Witcher 3"}, str(pet.gaming.game))

@@ -126,6 +126,9 @@ static class Hotkey
     static extern bool EnumWindows(Visit visit, IntPtr extra);
 
     [DllImport("user32.dll")]
+    static extern bool EnumChildWindows(IntPtr parent, Visit visit, IntPtr extra);
+
+    [DllImport("user32.dll")]
     static extern bool IsWindowVisible(IntPtr window);
 
     [DllImport("user32.dll")]
@@ -368,6 +371,8 @@ static class Hotkey
         bool? marked = Marked(path.ToString());
         if (marked != null)
             return marked.Value;
+        if (Games.IsNeverGuessed(path.ToString()))
+            return false;
         if (exclusive)
             return true;
         if (where.Contains("\\epic games\\launcher\\") || where.Contains("\\riot client\\"))
@@ -378,7 +383,32 @@ static class Hotkey
         return false;
     }
 
+    // Apps from the Microsoft Store are all shown in a window of one host program. The one
+    // that matters is whichever owns what is inside.
+    static uint Within(IntPtr window, uint process)
+    {
+        if (!PathOf(process).EndsWith("\\ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase))
+            return process;
+        uint inside = process;
+        EnumChildWindows(window, (child, extra) =>
+        {
+            uint id;
+            GetWindowThreadProcessId(child, out id);
+            if (id == process)
+                return true;
+            inside = id;
+            return false;
+        }, IntPtr.Zero);
+        return inside;
+    }
+
     static string NameOf(uint process)
+    {
+        string path = PathOf(process);
+        return path.Length > 0 ? Games.Name(path) : "";
+    }
+
+    static string PathOf(uint process)
     {
         const uint QueryLimited = 0x1000;
         IntPtr handle = OpenProcess(QueryLimited, false, process);
@@ -388,7 +418,7 @@ static class Hotkey
         int size = path.Capacity;
         bool known = QueryFullProcessImageName(handle, 0, path, ref size);
         CloseHandle(handle);
-        return known ? Games.Name(path.ToString()) : "";
+        return known ? path.ToString() : "";
     }
 
     static bool IsRunning(uint id)
@@ -403,6 +433,7 @@ static class Hotkey
     // <1 if a game> <1 if it fills its screen> <x> <y of its middle>". No names or titles.
     // While a game's window can be seen, whether or not it is the one in use, also "game <left>
     // <top> <right> <bottom> <1 if it fills its screen> <its name>", and "no-game" after.
+    // "last <name>" says what the program in use is called, for the menu to ask about.
     static void Notice()
     {
         string seen = "0 0 0 0 0";
@@ -411,6 +442,7 @@ static class Hotkey
         IntPtr theGame = IntPtr.Zero;
         string name = "";
         bool shown = false, exclusively = false;
+        string named = null;
         while (true)
         {
             Thread.Sleep(noticing ? 1000 : 200);
@@ -419,6 +451,7 @@ static class Hotkey
                 if (shown)
                     Say("no-game");
                 shown = false;
+                named = null;
                 continue;
             }
             if (playing != 0 && !IsRunning(playing))
@@ -434,6 +467,8 @@ static class Hotkey
             uint process = 0;
             if (window != IntPtr.Zero)
                 GetWindowThreadProcessId(window, out process);
+            if (process != 0)
+                process = Within(window, process);
             Box box;
             if (process != 0 && process != brambleId && Frame(window, out box))
             {
@@ -443,6 +478,11 @@ static class Hotkey
                 int state;  // 3: a full-screen game
                 bool exclusive = SHQueryUserNotificationState(out state) == 0 && state == 3;
                 bool game = !desktop && IsGame(process, exclusive);
+                if (lastPath != null && lastPath != named)
+                {
+                    named = lastPath;
+                    Say("last " + Games.Label(named));
+                }
                 if (game && process != playing)
                 {
                     playing = process;

@@ -153,6 +153,7 @@ func _ready() -> void:
 		if menu.chatter:
 			gaming.on_game_seen(at, full_screen, title))
 	hotkey.game_gone.connect(gaming.on_game_gone)
+	hotkey.program_named.connect(menu.show_program)
 	hotkey.tell("music on" if menu.dance else "music off")
 	add_child(chatter)
 	add_child(bubble)

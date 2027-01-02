@@ -31,6 +31,8 @@ signal game_quit
 ## While asked: a game's window is here and it is called this, or it can no longer be seen.
 signal game_seen(at: Rect2i, full_screen: bool, title: String)
 signal game_gone
+## The program in use, by name, for the menu to ask whether it is a game.
+signal program_named(title: String)
 ## While asked: "low" battery, the charger "plugged" in, "busy" for a while, or the "disk" nearly full.
 signal pc_noticed(what: String)
 signal activity(idle: int, program: int, game: bool, fills: bool, middle: Vector2i)
@@ -111,32 +113,39 @@ func _process(_delta: float) -> void:
 	while "\n" in _heard:
 		var word := _heard.get_slice("\n", 0).strip_edges()
 		_heard = _heard.substr(_heard.find("\n") + 1)
-		if word == "press":
-			pressed.emit()
-		elif word in ["busy", "free"]:
-			busy = word == "busy"
-		elif word in ["full", "clear"]:
-			full = _watching_screen and word == "full"
-		elif word == "second":
-			second.emit()
-		elif word == "called":
-			called.emit()
-		elif word.begins_with("startup-"):
-			startup_known.emit(word == "startup-on")
-		elif word == "perches":
-			perches = _found
-			_found = []
-			perches_known.emit()
-		elif word == "no-music":
-			music_gone.emit()
-		elif word == "no-game":
-			game_gone.emit()
-		elif word == "no-video":
-			video_gone.emit()
-		elif " " in word:
-			_hear_of_window(word.split(" "))
-		elif word:
-			settled.emit(word)
+		_hear(word)
+
+
+## One line from the helper.
+func _hear(word: String) -> void:
+	if word == "press":
+		pressed.emit()
+	elif word in ["busy", "free"]:
+		busy = word == "busy"
+	elif word in ["full", "clear"]:
+		full = _watching_screen and word == "full"
+	elif word == "second":
+		second.emit()
+	elif word == "called":
+		called.emit()
+	elif word.begins_with("startup-"):
+		startup_known.emit(word == "startup-on")
+	elif word == "perches":
+		perches = _found
+		_found = []
+		perches_known.emit()
+	elif word == "no-music":
+		music_gone.emit()
+	elif word == "marked":
+		pass  # the choice has been saved
+	elif word == "no-game":
+		game_gone.emit()
+	elif word == "no-video":
+		video_gone.emit()
+	elif " " in word:
+		_hear_of_window(word.split(" "))
+	elif word:
+		settled.emit(word)
 
 
 func _hear_of_window(parts: PackedStringArray) -> void:
@@ -144,6 +153,8 @@ func _hear_of_window(parts: PackedStringArray) -> void:
 		"game":
 			var corner := Vector2i(parts[1].to_int(), parts[2].to_int())
 			game_seen.emit(Rect2i(corner, Vector2i(parts[3].to_int(), parts[4].to_int()) - corner), parts[5] == "1", " ".join(parts.slice(6)))
+		"last":
+			program_named.emit(" ".join(parts.slice(1)))
 		"pc":
 			pc_noticed.emit(parts[1])
 		"gamequit":
